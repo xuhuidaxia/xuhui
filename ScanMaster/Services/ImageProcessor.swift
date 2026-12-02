@@ -173,7 +173,16 @@ enum ImageProcessor {
         let source = image.resizedTo(maxDimension: 1200).fixedOrientation
         guard let ciImage = CIImage(image: source) else { return 0 }
         var total: CGFloat = 0
-        for languages in [["zh-Hans", "en-US"], ["en-US"]] {
+        let sampleRequest = VNRecognizeTextRequest()
+        let supported = Set(VNRecognizeTextRequest.supportedRecognitionLanguages(
+            for: .fast,
+            revision: sampleRequest.revision
+        ))
+        let languageSets: [[String]] = [
+            ["zh-Hans", "en-US"].filter { supported.contains($0) },
+            ["en-US"].filter { supported.contains($0) }
+        ].filter { !$0.isEmpty }
+        for languages in languageSets {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .fast
             request.recognitionLanguages = languages
