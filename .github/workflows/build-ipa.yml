@@ -26,7 +26,7 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
-      - name: Archive
+      - name: Archive (signing disabled)
         run: |
           xcodebuild \
             -project ScanMaster.xcodeproj \
@@ -34,27 +34,35 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/ScanMaster.xcarchive" \
-            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             clean archive
 
-      - name: Export ad-hoc IPA
+      - name: Sign and package IPA
         run: |
-          mkdir -p "$RUNNER_TEMP/ipa"
-          xcodebuild \
-            -exportArchive \
-            -archivePath "$RUNNER_TEMP/ScanMaster.xcarchive" \
-            -exportPath "$RUNNER_TEMP/ipa" \
-            -exportOptionsPlist ExportOptions.plist
-          if [ ! -d "$RUNNER_TEMP/ipa" ] || [ -z "$(find "$RUNNER_TEMP/ipa" -name '*.ipa' -print -quit)" ]; then
-            echo "IPA 导出失败，未找到产物"
+          set -e
+          ARCHIVE="$RUNNER_TEMP/ScanMaster.xcarchive"
+          APP=$(find "$ARCHIVE/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)
+          if [ -z "$APP" ]; then
+            echo "归档中未找到 .app"
             exit 1
           fi
-
-      - name: Rename IPA
-        run: |
-          IPA=$(find "$RUNNER_TEMP/ipa" -name "*.ipa" | head -n 1)
-          cp "$IPA" "$RUNNER_TEMP/ipa/ScanMaster.ipa"
+          echo "找到应用: $APP"
+          # Xcode 26 不允许 archive 阶段 ad-hoc 签名，改用底层 codesign 签名
+          if codesign --force --deep --sign - "$APP"; then
+            echo "ad-hoc 签名完成"
+          else
+            echo "警告: ad-hoc 签名失败，产出未签名 IPA（可用 Sideloadly/AltStore 重签）"
+          fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/ipa/ScanMaster.ipa" Payload)
+          if [ ! -f "$RUNNER_TEMP/ipa/ScanMaster.ipa" ]; then
+            echo "IPA 打包失败"
+            exit 1
+          fi
+          ls -lh "$RUNNER_TEMP/ipa/ScanMaster.ipa"
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
