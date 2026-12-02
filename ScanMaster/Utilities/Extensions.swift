@@ -26,6 +26,7 @@ extension UIImage {
     /// 按任意角度旋转并把方向烘焙进像素（90/180/270 度均适用）。
     func rotated(_ degrees: CGFloat) -> UIImage {
         let source = fixedOrientation
+        guard source.size.width > 0, source.size.height > 0 else { return source }
         let radians = degrees * .pi / 180
         let bounds = CGRect(origin: .zero, size: source.size)
         let rotatedBounds = bounds.applying(CGAffineTransform(rotationAngle: radians))
