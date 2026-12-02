@@ -52,36 +52,38 @@ enum PDFExporter {
         return write(data, fileName: "身份证正反面")
     }
 
-    /// 一页 A4 上放正反面各两张（共四张），按身份证真实尺寸排版。
-    static func exportIDCardDual(front: UIImage, back: UIImage) -> URL? {
+    /// 一页 A4 放两个人的身份证：左列第 1 人（上人像下国徽），右列第 2 人，共四张。
+    static func exportIDCardDual(front1: UIImage, back1: UIImage, front2: UIImage, back2: UIImage) -> URL? {
         let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, a4, [kCGPDFContextTitle as String: "身份证正反面双份"])
+        UIGraphicsBeginPDFContextToData(data, a4, [kCGPDFContextTitle as String: "双人身份证正反面"])
         UIGraphicsBeginPDFPage()
 
         let mmToPoint: CGFloat = 72.0 / 25.4
         let cardWidth = 85.6 * mmToPoint
         let cardHeight = 54.0 * mmToPoint
         let columnGap: CGFloat = 20
-        let rowGap: CGFloat = 56
+        let rowGap: CGFloat = 70
         let totalWidth = cardWidth * 2 + columnGap
         let totalHeight = cardHeight * 2 + rowGap
         let x = (a4.width - totalWidth) / 2
         let y = (a4.height - totalHeight) / 2
+        let rightX = x + cardWidth + columnGap
+        let bottomY = y + cardHeight + rowGap
 
-        front.draw(in: CGRect(x: x, y: y, width: cardWidth, height: cardHeight))
-        front.draw(in: CGRect(x: x + cardWidth + columnGap, y: y, width: cardWidth, height: cardHeight))
-        back.draw(in: CGRect(x: x, y: y + cardHeight + rowGap, width: cardWidth, height: cardHeight))
-        back.draw(in: CGRect(x: x + cardWidth + columnGap, y: y + cardHeight + rowGap, width: cardWidth, height: cardHeight))
+        front1.draw(in: CGRect(x: x, y: y, width: cardWidth, height: cardHeight))
+        back1.draw(in: CGRect(x: x, y: bottomY, width: cardWidth, height: cardHeight))
+        front2.draw(in: CGRect(x: rightX, y: y, width: cardWidth, height: cardHeight))
+        back2.draw(in: CGRect(x: rightX, y: bottomY, width: cardWidth, height: cardHeight))
 
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 10),
+            .font: UIFont.systemFont(ofSize: 11),
             .foregroundColor: UIColor.secondaryLabel
         ]
-        NSString(string: "人像面 ×2").draw(at: CGPoint(x: x, y: y - 16), withAttributes: attributes)
-        NSString(string: "国徽面 ×2").draw(at: CGPoint(x: x, y: y + cardHeight + rowGap - 16), withAttributes: attributes)
+        NSString(string: "第 1 人").draw(at: CGPoint(x: x, y: y - 20), withAttributes: attributes)
+        NSString(string: "第 2 人").draw(at: CGPoint(x: rightX, y: y - 20), withAttributes: attributes)
 
         UIGraphicsEndPDFContext()
-        return write(data, fileName: "身份证正反面双份")
+        return write(data, fileName: "双人身份证正反面")
     }
 
     // MARK: - 工具
