@@ -157,26 +157,7 @@ struct DocumentDetailView: View {
             Section("页面（可拖动排序）") {
                 ForEach(Array(document.pages.enumerated()), id: \.element.id) { index, page in
                     NavigationLink(value: page) {
-                        HStack(spacing: 12) {
-                            if let image = page.image {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 52, height: 66)
-                                    .clipped()
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("第 \(index + 1) 页")
-                                    .font(.body)
-                                if let text = page.ocrText, !text.isEmpty {
-                                    Text(text)
-                                        .font(.caption)
-                                        .foregroundStyle(Color.smSecondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                        }
+                        PageRow(index: index, page: page)
                     }
                 }
                 .onMove { source, destination in
@@ -248,6 +229,47 @@ struct DocumentDetailView: View {
                 if !trimmed.isEmpty {
                     store.renameDocument(document, to: trimmed)
                 }
+            }
+        }
+    }
+}
+
+/// 文档详情页的页面行，拆成独立视图以减轻 SwiftUI 类型检查负担。
+private struct PageRow: View {
+    let index: Int
+    let page: ScanPage
+
+    var body: some View {
+        HStack(spacing: 12) {
+            thumbnail
+            info
+        }
+    }
+
+    private var thumbnail: some View {
+        Group {
+            if let image = page.image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Color.gray.opacity(0.2)
+            }
+        }
+        .frame(width: 52, height: 66)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var info: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("第 \(index + 1) 页")
+                .font(.body)
+            if let text = page.ocrText, !text.isEmpty {
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(Color.smSecondary)
+                    .lineLimit(1)
             }
         }
     }
