@@ -1,16 +1,20 @@
 import SwiftUI
 import PhotosUI
 
-/// 从相册批量选择图片的 SwiftUI 包装。
+/// 从相册选择图片的 SwiftUI 包装。
+/// - selectionLimit: 0 表示不限数量；身份证模式只需 1 张。
+/// - maxDimension: 加载后统一下采样到该最大边长，避免超大原图造成内存峰值。
 struct PhotoPickerView: UIViewControllerRepresentable {
     @Environment(\.dismiss) private var dismiss
     let onCancel: () -> Void
     let onSelect: ([UIImage]) -> Void
+    var selectionLimit: Int = 0
+    var maxDimension: CGFloat = 2048
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var configuration = PHPickerConfiguration()
         configuration.filter = .images
-        configuration.selectionLimit = 0 // 不限制数量
+        configuration.selectionLimit = selectionLimit
         let controller = PHPickerViewController(configuration: configuration)
         controller.delegate = context.coordinator
         return controller
@@ -32,9 +36,15 @@ struct PhotoPickerView: UIViewControllerRepresentable {
         }
 
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            dismiss()
+            // 把回调捕获为局部常量，避免 sheet 关闭后视图被释放导致回调丢失。
+            let onSelect = parent.onSelect
+            let onCancel = parent.onCancel
+            let maxDimension = parent.maxDimension
+            let dismiss = self.dismiss
+
             guard !results.isEmpty else {
-                parent.onCancel()
+                dismiss()
+                onCancel()
                 return
             }
 
@@ -46,17 +56,20 @@ struct PhotoPickerView: UIViewControllerRepresentable {
                 guard result.itemProvider.canLoadObject(ofClass: UIImage.self) else { continue }
                 group.enter()
                 result.itemProvider.loadObject(ofClass: UIImage.self) { object, _ in
-                    if let image = object as? UIImage {
-                        lock.lock()
-                        images.append(image)
-                        lock.unlock()
-                    }
-                    group.leave()
+                    defer { group.leave() }
+                    guard let image = object as? UIImage else { return }
+                    // 立即烘焙方向并下采样，防止超大原图进入预览/ Vision 流程造成 OOM。
+                    let normalized = image.fixedOrientation.resizedTo(maxDimension: maxDimension)
+                    guard normalized.size.width > 0, normalized.size.height > 0 else { return }
+                    lock.lock()
+                    images.append(normalized)
+                    lock.unlock()
                 }
             }
 
             group.notify(queue: .main) {
-                self.parent.onSelect(images)
+                dismiss()
+                onSelect(images)
             }
         }
     }

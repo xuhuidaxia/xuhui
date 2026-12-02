@@ -37,7 +37,8 @@ enum ImageProcessor {
     static func applyFilter(_ image: UIImage, filter: ImageFilter) -> UIImage {
         guard filter != .original else { return image }
         let source = image.fixedOrientation
-        guard let ciImage = CIImage(image: source) else { return image }
+        guard source.size.width > 0, source.size.height > 0,
+              let ciImage = CIImage(image: source) else { return image }
 
         let output: CIImage
         switch filter {
@@ -71,7 +72,8 @@ enum ImageProcessor {
     /// 返回归一化 CGRect，坐标为 UIKit 约定（原点在左上）。
     static func detectDocumentRect(in image: UIImage) async -> CGRect? {
         let source = image.fixedOrientation.resizedTo(maxDimension: 1600)
-        guard let ciImage = CIImage(image: source) else { return nil }
+        guard source.size.width > 0, source.size.height > 0,
+              let ciImage = CIImage(image: source) else { return nil }
 
         let request = VNDetectRectanglesRequest()
         request.maximumObservations = 1
@@ -83,7 +85,9 @@ enum ImageProcessor {
         let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
         try? handler.perform([request])
 
-        guard let box = request.results?.first?.boundingBox else { return nil }
+        guard let box = request.results?.first?.boundingBox,
+              box.width.isFinite, box.height.isFinite,
+              box.width > 0, box.height > 0 else { return nil }
         // Vision 原点在左下，转换为 UIKit 原点在左上。
         return CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
     }
@@ -97,7 +101,9 @@ enum ImageProcessor {
     /// allowPortrait 为 true 时同时接受竖拍（旋转 90 度）的身份证。
     static func detectIDCardCorners(in image: UIImage, allowPortrait: Bool = true) async -> CropCorners? {
         let source = image.fixedOrientation.resizedTo(maxDimension: 1600)
-        guard let ciImage = CIImage(image: source) else { return nil }
+        guard source.size.width > 0, source.size.height > 0,
+              let ciImage = CIImage(image: source),
+              ciImage.extent.width > 0, ciImage.extent.height > 0 else { return nil }
 
         let request = VNDetectRectanglesRequest()
         request.maximumObservations = 8
@@ -125,19 +131,24 @@ enum ImageProcessor {
                 (bottomLeft.x - topLeft.x) * imageWidth,
                 (bottomLeft.y - topLeft.y) * imageHeight
             )
-            guard width > 0, height > 0 else { return 0 }
+            guard width.isFinite, height.isFinite, width > 0, height > 0 else { return 0 }
             let raw = width / height
             let aspect = max(raw, 1 / raw)
+            guard aspect.isFinite, aspect > 0 else { return 0 }
             let deviation = abs(log(aspect / idCardAspect))
             let aspectScore = exp(-deviation * 2.5)
-            let area = observation.boundingBox.width * observation.boundingBox.height
-            return aspectScore * area
+            let box = observation.boundingBox
+            guard box.width.isFinite, box.height.isFinite else { return 0 }
+            return aspectScore * box.width * box.height
         }
 
         guard let best = results.max(by: { score($0) < score($1) }) else { return nil }
 
+        // 把越界或非法角点夹回 [0, 1]，避免 CIPerspectiveCorrection 收到 NaN 崩溃。
         func point(_ p: CGPoint) -> CGPoint {
-            CGPoint(x: p.x, y: 1 - p.y)
+            let x = min(max(p.x.isFinite ? p.x : 0, 0), 1)
+            let y = min(max(p.y.isFinite ? p.y : 0, 0), 1)
+            return CGPoint(x: x, y: 1 - y)
         }
 
         return CropCorners(
@@ -170,38 +181,45 @@ enum ImageProcessor {
     /// 用本地 Vision OCR 给图片文字打分，用来判断哪一面是正向。
     /// 中文语言包可能未下载，因此中英混合与纯英文各跑一次，避免得分为 0 而漏判倒置。
     private static func textScore(_ image: UIImage) async -> CGFloat {
-        let source = image.resizedTo(maxDimension: 1200).fixedOrientation
-        guard let ciImage = CIImage(image: source) else { return 0 }
-        var total: CGFloat = 0
+        let source = image.fixedOrientation.resizedTo(maxDimension: 1200)
+        guard source.size.width > 0, source.size.height > 0,
+              let ciImage = CIImage(image: source) else { return 0 }
+
         let sampleRequest = VNRecognizeTextRequest()
         let supported = Set((try? VNRecognizeTextRequest.supportedRecognitionLanguages(
             for: .fast,
             revision: sampleRequest.revision
         )) ?? ["en-US"])
-        let languageSets: [[String]] = [
+        var languageSets: [[String]] = [
             ["zh-Hans", "en-US"].filter { supported.contains($0) },
             ["en-US"].filter { supported.contains($0) }
         ].filter { !$0.isEmpty }
+        if languageSets.isEmpty { languageSets = [["en-US"]] }
+
+        var total: CGFloat = 0
         for languages in languageSets {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .fast
             request.recognitionLanguages = languages
             request.usesLanguageCorrection = false
             let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
-            try? handler.perform([request])
+            do {
+                try handler.perform([request])
+            } catch { continue }
             for observation in request.results ?? [] {
                 guard let candidate = observation.topCandidates(1).first,
                       candidate.confidence > 0.15 else { continue }
                 total += CGFloat(candidate.confidence) * CGFloat(max(candidate.string.count, 1))
             }
         }
-        return total
+        return total.isFinite ? total : 0
     }
 
     /// 自动检测边缘 + 旋转摆正 + 透视校正；失败时返回 nil，调用方可回退原图。
     static func autoCropIDCard(image: UIImage, autoRotate: Bool = true) async -> UIImage? {
+        guard image.size.width > 0, image.size.height > 0 else { return nil }
         guard let corners = await detectIDCardCorners(in: image, allowPortrait: autoRotate) else { return nil }
-        let ordered = autoRotate ? landscapeCorners(corners, in: image) : corners
+        let ordered = autoRotate ? landscapeCorners(corners, in: image.fixedOrientation) : corners
         guard var result = perspectiveCorrect(image: image, corners: ordered) else { return nil }
         if autoRotate {
             let uprightScore = await textScore(result)
@@ -216,16 +234,18 @@ enum ImageProcessor {
 
     /// 只做自动旋转摆正（不裁切边缘），用于关闭自动裁切时。
     static func autoRotateIDCard(image: UIImage) async -> UIImage? {
+        guard image.size.width > 0, image.size.height > 0 else { return nil }
         guard let corners = await detectIDCardCorners(in: image, allowPortrait: true) else { return nil }
-        let w = image.size.width
-        let h = image.size.height
+        let oriented = image.fixedOrientation
+        let w = oriented.size.width
+        let h = oriented.size.height
         func length(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
             hypot((a.x - b.x) * w, (a.y - b.y) * h)
         }
         let isPortrait = length(corners.topLeft, corners.topRight) < length(corners.topLeft, corners.bottomLeft)
         let candidates: [UIImage] = isPortrait
-            ? [image.rotated(90), image.rotated(270)]
-            : [image.fixedOrientation, image.rotated(180)]
+            ? [oriented.rotated(90), oriented.rotated(270)]
+            : [oriented, oriented.rotated(180)]
         var best = candidates[0]
         var bestScore = await textScore(best)
         for candidate in candidates.dropFirst() {
@@ -240,15 +260,32 @@ enum ImageProcessor {
 
     // MARK: - 透视校正
 
+    /// 校验四个角点是否构成有效四边形，剔除退化/非法输入。
+    private static func isValidQuad(_ corners: CropCorners) -> Bool {
+        let points = [corners.topLeft, corners.topRight, corners.bottomRight, corners.bottomLeft]
+        guard points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return false }
+        var sum: CGFloat = 0
+        for i in 0..<4 {
+            let a = points[i]
+            let b = points[(i + 1) % 4]
+            sum += a.x * b.y - b.x * a.y
+        }
+        return abs(sum) / 2 > 0.0001
+    }
+
     /// 按四角坐标做透视变换，输出摆正后的图像。
     static func perspectiveCorrect(image: UIImage, corners: CropCorners) -> UIImage? {
         let source = image.fixedOrientation
-        guard let ciImage = CIImage(image: source) else { return nil }
+        guard source.size.width > 0, source.size.height > 0,
+              let ciImage = CIImage(image: source) else { return nil }
         let w = ciImage.extent.width
         let h = ciImage.extent.height
+        guard w > 0, h > 0, isValidQuad(corners) else { return nil }
 
         func vector(_ p: CGPoint) -> CIVector {
-            CIVector(x: p.x * w, y: (1 - p.y) * h)
+            let x = min(max(p.x, 0), 1)
+            let y = min(max(p.y, 0), 1)
+            return CIVector(x: x * w, y: (1 - y) * h)
         }
 
         guard let filter = CIFilter(name: "CIPerspectiveCorrection") else { return nil }
@@ -258,19 +295,25 @@ enum ImageProcessor {
         filter.setValue(vector(corners.bottomLeft), forKey: "inputBottomLeft")
         filter.setValue(vector(corners.bottomRight), forKey: "inputBottomRight")
 
-        guard let output = filter.outputImage else { return nil }
+        guard let output = filter.outputImage,
+              output.extent.width.isFinite, output.extent.height.isFinite,
+              output.extent.width > 0, output.extent.height > 0 else { return nil }
         let context = CIContext()
-        guard let cgImage = context.createCGImage(output, from: output.extent) else { return nil }
+        guard let cgImage = context.createCGImage(output, from: output.extent),
+              cgImage.width > 0, cgImage.height > 0 else { return nil }
         return UIImage(cgImage: cgImage, scale: source.scale, orientation: .up)
     }
 
     /// 按归一化矩形裁切（用于自动检测后的快速裁切）。
     static func crop(image: UIImage, to rect: CGRect) -> UIImage? {
         let source = image.fixedOrientation
+        guard source.size.width > 0, source.size.height > 0,
+              let cg = source.cgImage else { return nil }
         let w = source.size.width
         let h = source.size.height
         let pixelRect = CGRect(x: rect.minX * w, y: rect.minY * h, width: rect.width * w, height: rect.height * h)
-        guard let cg = source.cgImage?.cropping(to: pixelRect) else { return nil }
-        return UIImage(cgImage: cg, scale: source.scale, orientation: .up)
+        guard pixelRect.width > 0, pixelRect.height > 0 else { return nil }
+        guard let cropped = cg.cropping(to: pixelRect) else { return nil }
+        return UIImage(cgImage: cropped, scale: source.scale, orientation: .up)
     }
 }

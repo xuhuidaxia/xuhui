@@ -5,9 +5,10 @@ extension UIImage {
     /// 按最大边长等比缩放，避免大图拖慢 Vision / Core Image 处理。
     func resizedTo(maxDimension: CGFloat) -> UIImage {
         let maxSide = max(size.width, size.height)
-        guard maxSide > maxDimension, maxSide > 0 else { return self }
+        guard maxSide.isFinite, maxSide > 0, maxSide > maxDimension else { return self }
         let scale = maxDimension / maxSide
         let target = CGSize(width: size.width * scale, height: size.height * scale)
+        guard target.width > 0, target.height > 0 else { return self }
         let renderer = UIGraphicsImageRenderer(size: target)
         return renderer.image { _ in
             draw(in: CGRect(origin: .zero, size: target))
@@ -15,7 +16,9 @@ extension UIImage {
     }
 
     /// 将拍摄方向烘焙进像素，Core Image 处理前必须调用，否则方向会错乱。
+    /// 无效尺寸直接返回原图，避免 UIGraphicsImageRenderer(size: .zero) 崩溃。
     var fixedOrientation: UIImage {
+        guard size.width > 0, size.height > 0 else { return self }
         guard imageOrientation != .up else { return self }
         let renderer = UIGraphicsImageRenderer(size: size)
         return renderer.image { _ in
@@ -31,6 +34,7 @@ extension UIImage {
         let bounds = CGRect(origin: .zero, size: source.size)
         let rotatedBounds = bounds.applying(CGAffineTransform(rotationAngle: radians))
         let target = CGSize(width: abs(rotatedBounds.width), height: abs(rotatedBounds.height))
+        guard target.width > 0, target.height > 0 else { return source }
         let renderer = UIGraphicsImageRenderer(size: target)
         return renderer.image { context in
             context.cgContext.translateBy(x: target.width / 2, y: target.height / 2)

@@ -91,7 +91,9 @@ struct IDCardView: View {
                                     accept(first, person: kind.person, isFront: kind.isFront)
                                 }
                                 activePicker = nil
-                            }
+                            },
+                            selectionLimit: 1,
+                            maxDimension: 2048
                         )
                     } else {
                         DocumentCameraView(
@@ -265,7 +267,11 @@ struct IDCardView: View {
 
     /// 接收新拍/新选的图片，保存原图并按设置自动处理。
     private func accept(_ image: UIImage, person: Int, isFront: Bool) {
-        let normalized = image.fixedOrientation
+        let normalized = image.fixedOrientation.resizedTo(maxDimension: 2048)
+        guard normalized.size.width > 0, normalized.size.height > 0 else {
+            processFailed = true
+            return
+        }
         var current = person == 0 ? person1 : person2
         if isFront {
             current.originalFront = normalized
@@ -331,13 +337,15 @@ struct IDCardView: View {
             }
             await MainActor.run {
                 isProcessing = false
+                // 重新读取最新状态，避免与手动旋转或其它处理任务互相覆盖。
+                var latest = person == 0 ? self.person1 : self.person2
                 if let result {
-                    if isFront { current.front = result } else { current.back = result }
+                    if isFront { latest.front = result } else { latest.back = result }
                 } else {
-                    if isFront { current.front = source } else { current.back = source }
+                    if isFront { latest.front = source } else { latest.back = source }
                     processFailed = true
                 }
-                set(current, for: person)
+                self.set(latest, for: person)
             }
         }
     }
