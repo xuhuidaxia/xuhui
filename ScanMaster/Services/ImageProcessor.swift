@@ -168,19 +168,25 @@ enum ImageProcessor {
     }
 
     /// 用本地 Vision OCR 给图片文字打分，用来判断哪一面是正向。
+    /// 中文语言包可能未下载，因此中英混合与纯英文各跑一次，避免得分为 0 而漏判倒置。
     private static func textScore(_ image: UIImage) async -> CGFloat {
         let source = image.resizedTo(maxDimension: 1200).fixedOrientation
         guard let ciImage = CIImage(image: source) else { return 0 }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .fast
-        request.recognitionLanguages = ["zh-Hans", "en-US"]
-        let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
-        try? handler.perform([request])
-        guard let observations = request.results else { return 0 }
-        return observations.reduce(CGFloat(0)) { total, observation in
-            guard let candidate = observation.topCandidates(1).first else { return total }
-            return total + CGFloat(candidate.confidence) * CGFloat(max(candidate.string.count, 1))
+        var total: CGFloat = 0
+        for languages in [["zh-Hans", "en-US"], ["en-US"]] {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .fast
+            request.recognitionLanguages = languages
+            request.usesLanguageCorrection = false
+            let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
+            try? handler.perform([request])
+            for observation in request.results ?? [] {
+                guard let candidate = observation.topCandidates(1).first,
+                      candidate.confidence > 0.15 else { continue }
+                total += CGFloat(candidate.confidence) * CGFloat(max(candidate.string.count, 1))
+            }
         }
+        return total
     }
 
     /// 自动检测边缘 + 旋转摆正 + 透视校正；失败时返回 nil，调用方可回退原图。
@@ -191,7 +197,8 @@ enum ImageProcessor {
         if autoRotate {
             let uprightScore = await textScore(result)
             let flipped = result.rotated(180)
-            if await textScore(flipped) > uprightScore + 0.5 {
+            let flippedScore = await textScore(flipped)
+            if flippedScore > uprightScore * 1.15 + 1.0 {
                 result = flipped
             }
         }
