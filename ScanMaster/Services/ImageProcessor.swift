@@ -88,6 +88,71 @@ enum ImageProcessor {
         return CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
     }
 
+    // MARK: - 身份证自动裁切
+
+    /// 身份证标准比例 85.6mm × 54mm。
+    private static let idCardAspect: CGFloat = 85.6 / 54.0
+
+    /// 检测身份证四角，返回归一化角点（UIKit 坐标，原点左上）。
+    /// 会优先选择面积大且比例接近真实身份证的矩形。
+    static func detectIDCardCorners(in image: UIImage) async -> CropCorners? {
+        let source = image.fixedOrientation.resizedTo(maxDimension: 1600)
+        guard let ciImage = CIImage(image: source) else { return nil }
+
+        let request = VNDetectRectanglesRequest()
+        request.maximumObservations = 8
+        request.minimumConfidence = 0.5
+        request.minimumAspectRatio = 1.2
+        request.maximumAspectRatio = 2.0
+        request.quadratureTolerance = 25
+
+        let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
+        try? handler.perform([request])
+        guard let results = request.results, !results.isEmpty else { return nil }
+
+        let imageWidth = source.size.width
+        let imageHeight = source.size.height
+
+        func score(_ observation: VNRectangleObservation) -> CGFloat {
+            let topLeft = observation.quadTopLeft
+            let topRight = observation.quadTopRight
+            let bottomLeft = observation.quadBottomLeft
+            let width = hypot(
+                CGFloat(topRight.x - topLeft.x) * imageWidth,
+                CGFloat(topRight.y - topLeft.y) * imageHeight
+            )
+            let height = hypot(
+                CGFloat(bottomLeft.x - topLeft.x) * imageWidth,
+                CGFloat(bottomLeft.y - topLeft.y) * imageHeight
+            )
+            guard width > 0, height > 0 else { return 0 }
+            let aspect = width / height
+            let deviation = abs(log(aspect / idCardAspect))
+            let aspectScore = exp(-deviation * 2.5)
+            let area = observation.boundingBox.width * observation.boundingBox.height
+            return aspectScore * area
+        }
+
+        guard let best = results.max(by: { score($0) < score($1) }) else { return nil }
+
+        func point(_ p: VNPoint) -> CGPoint {
+            CGPoint(x: CGFloat(p.x), y: 1 - CGFloat(p.y))
+        }
+
+        return CropCorners(
+            topLeft: point(best.quadTopLeft),
+            topRight: point(best.quadTopRight),
+            bottomLeft: point(best.quadBottomLeft),
+            bottomRight: point(best.quadBottomRight)
+        )
+    }
+
+    /// 自动检测身份证边缘并做透视校正；检测失败时返回 nil，调用方可回退原图。
+    static func autoCropIDCard(image: UIImage) async -> UIImage? {
+        guard let corners = await detectIDCardCorners(in: image) else { return nil }
+        return perspectiveCorrect(image: image, corners: corners)
+    }
+
     // MARK: - 透视校正
 
     /// 按四角坐标做透视变换，输出摆正后的图像。
