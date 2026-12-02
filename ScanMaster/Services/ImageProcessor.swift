@@ -174,10 +174,10 @@ enum ImageProcessor {
         guard let ciImage = CIImage(image: source) else { return 0 }
         var total: CGFloat = 0
         let sampleRequest = VNRecognizeTextRequest()
-        let supported = Set(VNRecognizeTextRequest.supportedRecognitionLanguages(
+        let supported = Set((try? VNRecognizeTextRequest.supportedRecognitionLanguages(
             for: .fast,
             revision: sampleRequest.revision
-        ))
+        )) ?? ["en-US"])
         let languageSets: [[String]] = [
             ["zh-Hans", "en-US"].filter { supported.contains($0) },
             ["en-US"].filter { supported.contains($0) }
