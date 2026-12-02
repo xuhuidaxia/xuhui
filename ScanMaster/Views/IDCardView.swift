@@ -1,14 +1,13 @@
 import SwiftUI
 import UIKit
 
-/// 身份证模式：支持一人或两人的正反面，自动裁切/旋转后按真实尺寸合成 A4。
+/// 身份证模式：支持 1-4 人的正反面，自动裁切/旋转后按真实尺寸合成 A4。
 struct IDCardView: View {
-    @State private var person1 = IDCardSet()
-    @State private var person2 = IDCardSet()
+    @State private var people: [IDCardSet] = [IDCardSet()]
+    @State private var peopleCount = 1
     @State private var activePicker: PickerKind?
     @State private var autoCropEnabled = true
     @State private var autoRotateEnabled = true
-    @State private var dualLayout = false
     @State private var isProcessing = false
     @State private var processFailed = false
     @AppStorage("autoSaveToPhotos") private var autoSaveToPhotos = true
@@ -55,14 +54,15 @@ struct IDCardView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    Text("分别扫描身份证的人像面与国徽面，按真实尺寸合成到 A4。开启双人排版后，一页可放两个人的正反面。")
+                    Text("分别扫描身份证的人像面与国徽面，按真实尺寸合成到 A4。可选择 1-4 人，每页放两人，超过两人自动分页。")
                         .font(.subheadline)
                         .foregroundStyle(Color.smSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                    personSection(person: 0, title: "第一个人")
-                    if dualLayout {
-                        personSection(person: 1, title: "第二个人")
+                    peopleCountControl
+
+                    ForEach(0..<peopleCount, id: \.self) { index in
+                        personSection(person: index, title: "第 \(index + 1) 人")
                     }
 
                     processingControls
@@ -105,8 +105,27 @@ struct IDCardView: View {
 
     // MARK: - 界面组件
 
+    private var peopleCountControl: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("人数：\(peopleCount) 人")
+                .font(.headline)
+            HStack(spacing: 8) {
+                ForEach(1...4, id: \.self) { count in
+                    Button {
+                        changePeopleCount(to: count)
+                    } label: {
+                        Text("\(count) 人")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(count == peopleCount ? .accentColor : nil)
+                }
+            }
+        }
+    }
+
     private func personSection(person: Int, title: String) -> some View {
-        let set = person == 0 ? person1 : person2
+        let set = people[person]
         return VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.headline)
@@ -140,9 +159,6 @@ struct IDCardView: View {
             Toggle("自动旋转摆正", isOn: $autoRotateEnabled)
                 .onChange(of: autoRotateEnabled) { _ in reprocess() }
 
-            Toggle("A4 一页双人（正反各两张）", isOn: $dualLayout)
-                .onChange(of: dualLayout) { _ in reprocess() }
-
             Toggle("自动保存处理结果到相册", isOn: $autoSaveToPhotos)
 
             Button {
@@ -172,19 +188,14 @@ struct IDCardView: View {
 
     private var exportButton: some View {
         Button {
-            let url: URL?
-            if dualLayout {
-                guard let f1 = person1.front, let b1 = person1.back,
-                      let f2 = person2.front, let b2 = person2.back else { return }
-                url = PDFExporter.exportIDCardDual(front1: f1, back1: b1, front2: f2, back2: b2)
-            } else {
-                guard let f1 = person1.front, let b1 = person1.back else { return }
-                url = PDFExporter.exportIDCard(front: f1, back: b1)
+            let entries = people.prefix(peopleCount).compactMap { set -> (front: UIImage, back: UIImage)? in
+                guard let front = set.front, let back = set.back else { return nil }
+                return (front, back)
             }
-            guard let url else { return }
+            guard entries.count == peopleCount, let url = PDFExporter.exportIDCardMultiple(entries) else { return }
             ShareHelper.present(items: [url])
         } label: {
-            Label(dualLayout ? "导出 A4 PDF（双人）" : "导出 A4 PDF", systemImage: "square.and.arrow.up")
+            Label("导出 A4 PDF（\(peopleCount) 人）", systemImage: "square.and.arrow.up")
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
@@ -242,18 +253,25 @@ struct IDCardView: View {
     // MARK: - 数据处理
 
     private var hasAnyImage: Bool {
-        person1.front != nil || person1.back != nil || person2.front != nil || person2.back != nil
+        people.prefix(peopleCount).contains { $0.front != nil || $0.back != nil }
     }
 
     private var canExport: Bool {
-        if dualLayout {
-            return person1.front != nil && person1.back != nil && person2.front != nil && person2.back != nil
+        people.prefix(peopleCount).allSatisfy { $0.front != nil && $0.back != nil }
+    }
+
+    private func changePeopleCount(to count: Int) {
+        guard count != peopleCount else { return }
+        peopleCount = count
+        if people.count < count {
+            people.append(contentsOf: Array(repeating: IDCardSet(), count: count - people.count))
         }
-        return person1.front != nil && person1.back != nil
+        processFailed = false
     }
 
     private func set(_ value: IDCardSet, for person: Int) {
-        if person == 0 { person1 = value } else { person2 = value }
+        guard person < people.count else { return }
+        people[person] = value
     }
 
     /// 接收新拍/新选的图片，保存原图并按设置自动处理。
@@ -263,7 +281,8 @@ struct IDCardView: View {
             processFailed = true
             return
         }
-        var current = person == 0 ? person1 : person2
+        guard person < people.count else { return }
+        var current = people[person]
         if isFront {
             current.originalFront = normalized
             current.front = normalized
@@ -282,7 +301,8 @@ struct IDCardView: View {
 
     /// 手动旋转兜底：旋转原图并同步显示，避免自动判定失误时无法纠正。
     private func rotate(person: Int, isFront: Bool, by degrees: CGFloat) {
-        var current = person == 0 ? person1 : person2
+        guard person < people.count else { return }
+        var current = people[person]
         if isFront {
             guard let source = current.originalFront else { return }
             let rotated = source.rotated(degrees)
@@ -304,17 +324,16 @@ struct IDCardView: View {
 
     private func reprocess() {
         processFailed = false
-        process(person: 0, isFront: true)
-        process(person: 0, isFront: false)
-        if dualLayout {
-            process(person: 1, isFront: true)
-            process(person: 1, isFront: false)
+        for index in 0..<peopleCount {
+            process(person: index, isFront: true)
+            process(person: index, isFront: false)
         }
     }
 
     /// 从原图重新处理，失败时回退原图。
     private func process(person: Int, isFront: Bool, saveResult: Bool = false) {
-        var current = person == 0 ? person1 : person2
+        guard person < people.count else { return }
+        var current = people[person]
         let source = isFront ? current.originalFront : current.originalBack
         guard let source else { return }
 
@@ -336,7 +355,8 @@ struct IDCardView: View {
             await MainActor.run {
                 isProcessing = false
                 // 重新读取最新状态，避免与手动旋转或其它处理任务互相覆盖。
-                var latest = person == 0 ? self.person1 : self.person2
+                guard person < self.people.count else { return }
+                var latest = self.people[person]
                 if let result {
                     if isFront { latest.front = result } else { latest.back = result }
                 } else {

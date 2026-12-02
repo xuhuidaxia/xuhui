@@ -54,6 +54,48 @@ enum PDFExporter {
         return write(data, fileName: "身份证正反面")
     }
 
+    /// 一页 A4 放多人的身份证：每人一列（上人像、下国徽），每页最多 2 人，超出自动分页。
+    static func exportIDCardMultiple(_ people: [(front: UIImage, back: UIImage)]) -> URL? {
+        guard !people.isEmpty else { return nil }
+        let data = NSMutableData()
+        UIGraphicsBeginPDFContextToData(data, a4, [kCGPDFContextTitle as String: "多人身份证正反面"])
+
+        let mmToPoint: CGFloat = 72.0 / 25.4
+        let cardWidth = 85.6 * mmToPoint
+        let cardHeight = 54.0 * mmToPoint
+        let columnGap: CGFloat = 20
+        let rowGap: CGFloat = 70
+        let perPage = 2
+        let totalWidth = cardWidth * 2 + columnGap
+        let totalHeight = cardHeight * 2 + rowGap
+        let originX = (a4.width - totalWidth) / 2
+        let originY = (a4.height - totalHeight) / 2
+        let labelAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 11),
+            .foregroundColor: UIColor.secondaryLabel
+        ]
+
+        for pageStart in stride(from: 0, to: people.count, by: perPage) {
+            UIGraphicsBeginPDFPage()
+            let slice = people[pageStart..<min(pageStart + perPage, people.count)]
+            for (index, person) in slice.enumerated() {
+                let x = originX + CGFloat(index) * (cardWidth + columnGap)
+                let y = originY + cardHeight + rowGap
+
+                person.front.draw(in: CGRect(x: x, y: y, width: cardWidth, height: cardHeight))
+                person.back.draw(in: CGRect(x: x, y: originY, width: cardWidth, height: cardHeight))
+
+                NSString(string: "第 \(pageStart + index + 1) 人")
+                    .draw(at: CGPoint(x: x, y: y + cardHeight + 6), withAttributes: labelAttributes)
+                NSString(string: "人像面").draw(at: CGPoint(x: x, y: y - 16), withAttributes: labelAttributes)
+                NSString(string: "国徽面").draw(at: CGPoint(x: x, y: originY - 16), withAttributes: labelAttributes)
+            }
+            drawWatermark()
+        }
+        UIGraphicsEndPDFContext()
+        return write(data, fileName: "多人身份证正反面")
+    }
+
     /// 一页 A4 放两个人的身份证：左列第 1 人（上人像下国徽），右列第 2 人，共四张。
     static func exportIDCardDual(front1: UIImage, back1: UIImage, front2: UIImage, back2: UIImage) -> URL? {
         let data = NSMutableData()
