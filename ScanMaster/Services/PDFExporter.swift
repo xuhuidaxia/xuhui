@@ -54,7 +54,8 @@ enum PDFExporter {
         return write(data, fileName: "身份证正反面")
     }
 
-    /// 一页 A4 放多人的身份证：每人一列（上人像、下国徽），每页最多 2 人，超出自动分页。
+    /// 一页 A4 放多人的身份证：每人一行（左人像、右国徽），每页最多 4 人，超出自动分页。
+    /// 卡片保持 85.6×54mm 真实尺寸，4 行总高约 762pt，A4 高度 841.8pt 可完整容纳。
     static func exportIDCardMultiple(_ people: [(front: UIImage, back: UIImage)]) -> URL? {
         guard !people.isEmpty else { return nil }
         let data = NSMutableData()
@@ -64,12 +65,14 @@ enum PDFExporter {
         let cardWidth = 85.6 * mmToPoint
         let cardHeight = 54.0 * mmToPoint
         let columnGap: CGFloat = 20
-        let rowGap: CGFloat = 70
-        let perPage = 2
-        let totalWidth = cardWidth * 2 + columnGap
-        let totalHeight = cardHeight * 2 + rowGap
-        let originX = (a4.width - totalWidth) / 2
-        let originY = (a4.height - totalHeight) / 2
+        let rowGap: CGFloat = 50
+        let perPage = 4
+        let rowWidth = cardWidth * 2 + columnGap
+        let leftX = (a4.width - rowWidth) / 2
+        let rightX = leftX + cardWidth + columnGap
+        let rowPitch = cardHeight + rowGap
+        let totalHeight = cardHeight * CGFloat(perPage) + rowGap * CGFloat(perPage - 1)
+        let bottomY = (a4.height - totalHeight) / 2
         let labelAttributes: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: 11),
             .foregroundColor: UIColor.secondaryLabel
@@ -78,17 +81,21 @@ enum PDFExporter {
         for pageStart in stride(from: 0, to: people.count, by: perPage) {
             UIGraphicsBeginPDFPage()
             let slice = people[pageStart..<min(pageStart + perPage, people.count)]
-            for (index, person) in slice.enumerated() {
-                let x = originX + CGFloat(index) * (cardWidth + columnGap)
-                let y = originY + cardHeight + rowGap
+            for (row, person) in slice.enumerated() {
+                // PDF 上下文原点在左下：行从上往下排，row = 0 为最上一行。
+                let rowTopY = a4.height - bottomY - CGFloat(row) * rowPitch
+                let cardBottomY = rowTopY - cardHeight
 
-                person.front.draw(in: CGRect(x: x, y: y, width: cardWidth, height: cardHeight))
-                person.back.draw(in: CGRect(x: x, y: originY, width: cardWidth, height: cardHeight))
+                person.front.draw(in: CGRect(x: leftX, y: cardBottomY, width: cardWidth, height: cardHeight))
+                person.back.draw(in: CGRect(x: rightX, y: cardBottomY, width: cardWidth, height: cardHeight))
 
-                NSString(string: "第 \(pageStart + index + 1) 人")
-                    .draw(at: CGPoint(x: x, y: y + cardHeight + 6), withAttributes: labelAttributes)
-                NSString(string: "人像面").draw(at: CGPoint(x: x, y: y - 16), withAttributes: labelAttributes)
-                NSString(string: "国徽面").draw(at: CGPoint(x: x, y: originY - 16), withAttributes: labelAttributes)
+                let labelY = rowTopY + 5
+                NSString(string: "第 \(pageStart + row + 1) 人")
+                    .draw(at: CGPoint(x: leftX, y: labelY), withAttributes: labelAttributes)
+                NSString(string: "人像面")
+                    .draw(at: CGPoint(x: leftX + cardWidth - 44, y: labelY), withAttributes: labelAttributes)
+                NSString(string: "国徽面")
+                    .draw(at: CGPoint(x: rightX + cardWidth - 44, y: labelY), withAttributes: labelAttributes)
             }
             drawWatermark()
         }

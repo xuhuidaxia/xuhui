@@ -56,7 +56,7 @@ struct IDCardView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    Text("分别扫描身份证的人像面与国徽面，按真实尺寸合成到 A4。可选择 1-4 人，每页放两人，超过两人自动分页。")
+                    Text("分别扫描身份证的人像面与国徽面，按真实尺寸合成到 A4。可选择 1-4 人，同一页最多放四人。")
                         .font(.subheadline)
                         .foregroundStyle(Color.smSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
