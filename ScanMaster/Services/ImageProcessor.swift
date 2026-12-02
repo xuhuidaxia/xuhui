@@ -215,6 +215,54 @@ enum ImageProcessor {
         return total.isFinite ? total : 0
     }
 
+    /// 人脸朝向打分：眼睛在嘴上方为正立（+），反之为倒立（-）。
+    /// 身份证人像面文字很少、OCR 打分接近 0，必须靠人脸特征点判断正倒。
+    private static func faceScore(_ image: UIImage) async -> CGFloat {
+        let source = image.fixedOrientation.resizedTo(maxDimension: 1000)
+        guard source.size.width > 0, source.size.height > 0,
+              let ciImage = CIImage(image: source) else { return 0 }
+        let request = VNDetectFaceLandmarksRequest()
+        let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return 0
+        }
+        guard let faces = request.results as? [VNFaceObservation], !faces.isEmpty else { return 0 }
+
+        var score: CGFloat = 0
+        for face in faces {
+            let area = CGFloat(face.boundingBox.width * face.boundingBox.height)
+            let weight = CGFloat(face.confidence) * min(max(area * 4, 0.4), 2)
+            guard let landmarks = face.faceLandmarks else {
+                // 特征点不可用时退化为检测置信度（正立图通常置信更高）
+                score += 8 * weight
+                continue
+            }
+            let eyePoints = [landmarks.leftEye, landmarks.rightEye]
+                .compactMap { $0 }
+                .flatMap { $0.normalizedPoints }
+            let mouthPoints = (landmarks.outerLips ?? landmarks.innerLips)?.normalizedPoints ?? []
+            guard !eyePoints.isEmpty, !mouthPoints.isEmpty else {
+                score += 8 * weight
+                continue
+            }
+            let eyeY = eyePoints.map { $0.y }.reduce(0, +) / CGFloat(eyePoints.count)
+            let mouthY = mouthPoints.map { $0.y }.reduce(0, +) / CGFloat(mouthPoints.count)
+            // Vision 归一化坐标原点在左下：眼睛高于嘴即为正立。
+            let upright = eyeY > mouthY + 0.005
+            score += upright ? 25 * weight : -25 * weight
+        }
+        return score.isFinite ? score : 0
+    }
+
+    /// 综合方向打分：人像面由人脸主导，国徽面由文字主导。
+    private static func orientationScore(_ image: UIImage) async -> CGFloat {
+        let text = await textScore(image)
+        let face = await faceScore(image)
+        return text + face
+    }
+
     /// 自动检测边缘 + 旋转摆正 + 透视校正；失败时返回 nil，调用方可回退原图。
     static func autoCropIDCard(image: UIImage, autoRotate: Bool = true) async -> UIImage? {
         guard image.size.width > 0, image.size.height > 0 else { return nil }
@@ -222,10 +270,11 @@ enum ImageProcessor {
         let ordered = autoRotate ? landscapeCorners(corners, in: image.fixedOrientation) : corners
         guard var result = perspectiveCorrect(image: image, corners: ordered) else { return nil }
         if autoRotate {
-            let uprightScore = await textScore(result)
+            let uprightScore = await orientationScore(result)
             let flipped = result.rotated(180)
-            let flippedScore = await textScore(flipped)
-            if flippedScore > uprightScore * 1.15 + 1.0 {
+            let flippedScore = await orientationScore(flipped)
+            // 有明显差异即翻转；人脸打分带符号，倒立时会拉低分数从而触发翻转。
+            if flippedScore > uprightScore + 1.0 {
                 result = flipped
             }
         }
@@ -247,9 +296,9 @@ enum ImageProcessor {
             ? [oriented.rotated(90), oriented.rotated(270)]
             : [oriented, oriented.rotated(180)]
         var best = candidates[0]
-        var bestScore = await textScore(best)
+        var bestScore = await orientationScore(best)
         for candidate in candidates.dropFirst() {
-            let score = await textScore(candidate)
+            let score = await orientationScore(candidate)
             if score > bestScore {
                 best = candidate
                 bestScore = score
