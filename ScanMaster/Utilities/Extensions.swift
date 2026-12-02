@@ -1,5 +1,18 @@
 import SwiftUI
 import UIKit
+import Photos
+
+/// 把图片保存到系统相册。使用「仅添加」权限，不读取用户已有照片。
+enum PhotoSaver {
+    static func save(_ image: UIImage) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else { return }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            } completionHandler: { _, _ in }
+        }
+    }
+}
 
 extension UIImage {
     /// 按最大边长等比缩放，避免大图拖慢 Vision / Core Image 处理。

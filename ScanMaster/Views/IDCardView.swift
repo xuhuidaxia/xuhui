@@ -13,6 +13,7 @@ struct IDCardView: View {
     @State private var dualLayout = false
     @State private var isProcessing = false
     @State private var processFailed = false
+    @AppStorage("autoSaveToPhotos") private var autoSaveToPhotos = true
 
     private struct IDCardSet {
         var front: UIImage?
@@ -149,6 +150,8 @@ struct IDCardView: View {
             Toggle("A4 一页双人（正反各两张）", isOn: $dualLayout)
                 .onChange(of: dualLayout) { _ in reprocess() }
 
+            Toggle("自动保存处理结果到相册", isOn: $autoSaveToPhotos)
+
             Button {
                 reprocess()
             } label: {
@@ -278,7 +281,9 @@ struct IDCardView: View {
         set(current, for: person)
         processFailed = false
         if autoCropEnabled || autoRotateEnabled {
-            process(person: person, isFront: isFront)
+            process(person: person, isFront: isFront, saveResult: true)
+        } else if autoSaveToPhotos {
+            PhotoSaver.save(normalized)
         }
     }
 
@@ -298,6 +303,10 @@ struct IDCardView: View {
         }
         set(current, for: person)
         processFailed = false
+        if autoSaveToPhotos {
+            let saved = isFront ? current.front : current.back
+            if let saved { PhotoSaver.save(saved) }
+        }
     }
 
     private func reprocess() {
@@ -311,7 +320,7 @@ struct IDCardView: View {
     }
 
     /// 从原图重新处理，失败时回退原图。
-    private func process(person: Int, isFront: Bool) {
+    private func process(person: Int, isFront: Bool, saveResult: Bool = false) {
         var current = person == 0 ? person1 : person2
         let source = isFront ? current.originalFront : current.originalBack
         guard let source else { return }
@@ -319,6 +328,7 @@ struct IDCardView: View {
         if !autoCropEnabled && !autoRotateEnabled {
             if isFront { current.front = source } else { current.back = source }
             set(current, for: person)
+            if saveResult && autoSaveToPhotos { PhotoSaver.save(source) }
             return
         }
 
@@ -341,6 +351,10 @@ struct IDCardView: View {
                     processFailed = true
                 }
                 self.set(latest, for: person)
+                if saveResult && autoSaveToPhotos {
+                    if isFront, let saved = latest.front { PhotoSaver.save(saved) }
+                    if !isFront, let saved = latest.back { PhotoSaver.save(saved) }
+                }
             }
         }
     }

@@ -6,6 +6,8 @@
 	<string>ScanMaster 需要使用相机扫描纸质文档并生成电子副本。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>ScanMaster 需要访问照片库，以便你选择已有图片进行扫描和识别。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>ScanMaster 需要保存扫描和处理后的图片到你的相册。</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>UIFileSharingEnabled</key>
