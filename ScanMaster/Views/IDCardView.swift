@@ -10,6 +10,8 @@ struct IDCardView: View {
     @State private var autoRotateEnabled = true
     @State private var isProcessing = false
     @State private var processFailed = false
+    @State private var processingChain: Task<Void, Never>?
+    @State private var pendingCount = 0
     @AppStorage("autoSaveToPhotos") private var autoSaveToPhotos = true
 
     private struct IDCardSet {
@@ -61,7 +63,7 @@ struct IDCardView: View {
 
                     peopleCountControl
 
-                    ForEach(0..<peopleCount, id: \.self) { index in
+                    ForEach(Array(people.indices.prefix(peopleCount)), id: \.self) { index in
                         personSection(person: index, title: "第 \(index + 1) 人")
                     }
 
@@ -85,7 +87,7 @@ struct IDCardView: View {
                                 activePicker = nil
                             },
                             selectionLimit: 1,
-                            maxDimension: 2048
+                            maxDimension: 1600
                         )
                     } else {
                         DocumentCameraView(
@@ -125,7 +127,8 @@ struct IDCardView: View {
     }
 
     private func personSection(person: Int, title: String) -> some View {
-        let set = people[person]
+        // 防御：渲染时以实际数组为准，索引失效也不越界。
+        let set = people.indices.contains(person) ? people[person] : IDCardSet()
         return VStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(.headline)
@@ -262,10 +265,11 @@ struct IDCardView: View {
 
     private func changePeopleCount(to count: Int) {
         guard count != peopleCount else { return }
-        peopleCount = count
+        // 先扩容数据，再更新人数，保证任何时刻 people.count >= peopleCount。
         if people.count < count {
             people.append(contentsOf: Array(repeating: IDCardSet(), count: count - people.count))
         }
+        peopleCount = count
         processFailed = false
     }
 
@@ -276,7 +280,7 @@ struct IDCardView: View {
 
     /// 接收新拍/新选的图片，保存原图并按设置自动处理。
     private func accept(_ image: UIImage, person: Int, isFront: Bool) {
-        let normalized = image.fixedOrientation.resizedTo(maxDimension: 2048)
+        let normalized = image.fixedOrientation.resizedTo(maxDimension: 1600)
         guard normalized.size.width > 0, normalized.size.height > 0 else {
             processFailed = true
             return
@@ -330,6 +334,19 @@ struct IDCardView: View {
         }
     }
 
+    /// 把处理任务串行排入队列。多人一次性上传时避免多个 Vision 任务并发导致内存峰值 OOM。
+    private func enqueue(operation: @escaping @MainActor () async -> Void) {
+        pendingCount += 1
+        isProcessing = true
+        let previous = processingChain
+        processingChain = Task { @MainActor in
+            await previous?.value
+            await operation()
+            self.pendingCount -= 1
+            if self.pendingCount == 0 { self.isProcessing = false }
+        }
+    }
+
     /// 从原图重新处理，失败时回退原图。
     private func process(person: Int, isFront: Bool, saveResult: Bool = false) {
         guard person < people.count else { return }
@@ -344,30 +361,29 @@ struct IDCardView: View {
             return
         }
 
-        isProcessing = true
-        Task {
+        // 捕获当前开关值，避免处理过程中用户切换设置造成状态不一致。
+        let useCrop = autoCropEnabled
+        let useRotate = autoRotateEnabled
+        enqueue {
             let result: UIImage?
-            if autoCropEnabled {
-                result = await ImageProcessor.autoCropIDCard(image: source, autoRotate: autoRotateEnabled)
+            if useCrop {
+                result = await ImageProcessor.autoCropIDCard(image: source, autoRotate: useRotate)
             } else {
                 result = await ImageProcessor.autoRotateIDCard(image: source)
             }
-            await MainActor.run {
-                isProcessing = false
-                // 重新读取最新状态，避免与手动旋转或其它处理任务互相覆盖。
-                guard person < self.people.count else { return }
-                var latest = self.people[person]
-                if let result {
-                    if isFront { latest.front = result } else { latest.back = result }
-                } else {
-                    if isFront { latest.front = source } else { latest.back = source }
-                    processFailed = true
-                }
-                self.set(latest, for: person)
-                if saveResult && autoSaveToPhotos {
-                    if isFront, let saved = latest.front { PhotoSaver.save(saved) }
-                    if !isFront, let saved = latest.back { PhotoSaver.save(saved) }
-                }
+            // 重新读取最新状态，避免与手动旋转等操作互相覆盖。
+            guard person < self.people.count else { return }
+            var latest = self.people[person]
+            if let result {
+                if isFront { latest.front = result } else { latest.back = result }
+            } else {
+                if isFront { latest.front = source } else { latest.back = source }
+                processFailed = true
+            }
+            self.set(latest, for: person)
+            if saveResult && autoSaveToPhotos {
+                if isFront, let saved = latest.front { PhotoSaver.save(saved) }
+                if !isFront, let saved = latest.back { PhotoSaver.save(saved) }
             }
         }
     }
