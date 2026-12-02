@@ -114,9 +114,9 @@ enum ImageProcessor {
         let imageHeight = source.size.height
 
         func score(_ observation: VNRectangleObservation) -> CGFloat {
-            let topLeft = observation.quadTopLeft
-            let topRight = observation.quadTopRight
-            let bottomLeft = observation.quadBottomLeft
+            let topLeft = observation.topLeft
+            let topRight = observation.topRight
+            let bottomLeft = observation.bottomLeft
             let width = hypot(
                 CGFloat(topRight.x - topLeft.x) * imageWidth,
                 CGFloat(topRight.y - topLeft.y) * imageHeight
@@ -135,15 +135,15 @@ enum ImageProcessor {
 
         guard let best = results.max(by: { score($0) < score($1) }) else { return nil }
 
-        func point(_ p: VNPoint) -> CGPoint {
-            CGPoint(x: CGFloat(p.x), y: 1 - CGFloat(p.y))
+        func point(_ p: CGPoint) -> CGPoint {
+            CGPoint(x: p.x, y: 1 - p.y)
         }
 
         return CropCorners(
-            topLeft: point(best.quadTopLeft),
-            topRight: point(best.quadTopRight),
-            bottomLeft: point(best.quadBottomLeft),
-            bottomRight: point(best.quadBottomRight)
+            topLeft: point(best.topLeft),
+            topRight: point(best.topRight),
+            bottomLeft: point(best.bottomLeft),
+            bottomRight: point(best.bottomRight)
         )
     }
 
