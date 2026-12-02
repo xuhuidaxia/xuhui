@@ -94,16 +94,16 @@ enum ImageProcessor {
     private static let idCardAspect: CGFloat = 85.6 / 54.0
 
     /// 检测身份证四角，返回归一化角点（UIKit 坐标，原点左上）。
-    /// 会优先选择面积大且比例接近真实身份证的矩形。
-    static func detectIDCardCorners(in image: UIImage) async -> CropCorners? {
+    /// allowPortrait 为 true 时同时接受竖拍（旋转 90 度）的身份证。
+    static func detectIDCardCorners(in image: UIImage, allowPortrait: Bool = true) async -> CropCorners? {
         let source = image.fixedOrientation.resizedTo(maxDimension: 1600)
         guard let ciImage = CIImage(image: source) else { return nil }
 
         let request = VNDetectRectanglesRequest()
         request.maximumObservations = 8
         request.minimumConfidence = 0.5
-        request.minimumAspectRatio = 1.2
-        request.maximumAspectRatio = 2.0
+        request.minimumAspectRatio = allowPortrait ? 0.5 : 1.2
+        request.maximumAspectRatio = 2.2
         request.quadratureTolerance = 25
 
         let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
@@ -118,15 +118,16 @@ enum ImageProcessor {
             let topRight = observation.topRight
             let bottomLeft = observation.bottomLeft
             let width = hypot(
-                CGFloat(topRight.x - topLeft.x) * imageWidth,
-                CGFloat(topRight.y - topLeft.y) * imageHeight
+                (topRight.x - topLeft.x) * imageWidth,
+                (topRight.y - topLeft.y) * imageHeight
             )
             let height = hypot(
-                CGFloat(bottomLeft.x - topLeft.x) * imageWidth,
-                CGFloat(bottomLeft.y - topLeft.y) * imageHeight
+                (bottomLeft.x - topLeft.x) * imageWidth,
+                (bottomLeft.y - topLeft.y) * imageHeight
             )
             guard width > 0, height > 0 else { return 0 }
-            let aspect = width / height
+            let raw = width / height
+            let aspect = max(raw, 1 / raw)
             let deviation = abs(log(aspect / idCardAspect))
             let aspectScore = exp(-deviation * 2.5)
             let area = observation.boundingBox.width * observation.boundingBox.height
@@ -147,10 +148,78 @@ enum ImageProcessor {
         )
     }
 
-    /// 自动检测身份证边缘并做透视校正；检测失败时返回 nil，调用方可回退原图。
-    static func autoCropIDCard(image: UIImage) async -> UIImage? {
-        guard let corners = await detectIDCardCorners(in: image) else { return nil }
-        return perspectiveCorrect(image: image, corners: corners)
+    /// 判断矩形是否竖拍，并把角点重排为横向输出顺序。
+    private static func landscapeCorners(_ corners: CropCorners, in image: UIImage) -> CropCorners {
+        let w = image.size.width
+        let h = image.size.height
+        func length(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            hypot((a.x - b.x) * w, (a.y - b.y) * h)
+        }
+        let topEdge = length(corners.topLeft, corners.topRight)
+        let sideEdge = length(corners.topLeft, corners.bottomLeft)
+        guard sideEdge > topEdge else { return corners }
+        // 竖拍：把原来的右边当作输出上边，透视校正后即变为横向。
+        return CropCorners(
+            topLeft: corners.topRight,
+            topRight: corners.bottomRight,
+            bottomLeft: corners.topLeft,
+            bottomRight: corners.bottomLeft
+        )
+    }
+
+    /// 用本地 Vision OCR 给图片文字打分，用来判断哪一面是正向。
+    private static func textScore(_ image: UIImage) async -> CGFloat {
+        let source = image.resizedTo(maxDimension: 1200).fixedOrientation
+        guard let ciImage = CIImage(image: source) else { return 0 }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .fast
+        request.recognitionLanguages = ["zh-Hans", "en-US"]
+        let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
+        try? handler.perform([request])
+        guard let observations = request.results else { return 0 }
+        return observations.reduce(CGFloat(0)) { total, observation in
+            guard let candidate = observation.topCandidates(1).first else { return total }
+            return total + CGFloat(candidate.confidence) * CGFloat(max(candidate.string.count, 1))
+        }
+    }
+
+    /// 自动检测边缘 + 旋转摆正 + 透视校正；失败时返回 nil，调用方可回退原图。
+    static func autoCropIDCard(image: UIImage, autoRotate: Bool = true) async -> UIImage? {
+        guard let corners = await detectIDCardCorners(in: image, allowPortrait: autoRotate) else { return nil }
+        let ordered = autoRotate ? landscapeCorners(corners, in: image) : corners
+        guard var result = perspectiveCorrect(image: image, corners: ordered) else { return nil }
+        if autoRotate {
+            let uprightScore = await textScore(result)
+            let flipped = result.rotated(180)
+            if await textScore(flipped) > uprightScore + 0.5 {
+                result = flipped
+            }
+        }
+        return result
+    }
+
+    /// 只做自动旋转摆正（不裁切边缘），用于关闭自动裁切时。
+    static func autoRotateIDCard(image: UIImage) async -> UIImage? {
+        guard let corners = await detectIDCardCorners(in: image, allowPortrait: true) else { return nil }
+        let w = image.size.width
+        let h = image.size.height
+        func length(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            hypot((a.x - b.x) * w, (a.y - b.y) * h)
+        }
+        let isPortrait = length(corners.topLeft, corners.topRight) < length(corners.topLeft, corners.bottomLeft)
+        let candidates: [UIImage] = isPortrait
+            ? [image.rotated(90), image.rotated(270)]
+            : [image.fixedOrientation, image.rotated(180)]
+        var best = candidates[0]
+        var bestScore = await textScore(best)
+        for candidate in candidates.dropFirst() {
+            let score = await textScore(candidate)
+            if score > bestScore {
+                best = candidate
+                bestScore = score
+            }
+        }
+        return best
     }
 
     // MARK: - 透视校正
