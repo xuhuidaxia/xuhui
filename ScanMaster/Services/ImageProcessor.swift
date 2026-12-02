@@ -234,15 +234,15 @@ enum ImageProcessor {
         for face in faces {
             let area = CGFloat(face.boundingBox.width * face.boundingBox.height)
             let weight = CGFloat(face.confidence) * min(max(area * 4, 0.4), 2)
-            guard let landmarks = face.faceLandmarks else {
+            guard let landmarks: VNFaceLandmarks2D = face.landmarks else {
                 // 特征点不可用时退化为检测置信度（正立图通常置信更高）
                 score += 8 * weight
                 continue
             }
-            let eyePoints = [landmarks.leftEye, landmarks.rightEye]
+            let regions: [VNFaceLandmarkRegion2D] = [landmarks.leftEye, landmarks.rightEye]
                 .compactMap { $0 }
-                .flatMap { $0.normalizedPoints }
-            let mouthPoints = (landmarks.outerLips ?? landmarks.innerLips)?.normalizedPoints ?? []
+            let eyePoints: [CGPoint] = regions.flatMap { $0.normalizedPoints }
+            let mouthPoints: [CGPoint] = (landmarks.outerLips ?? landmarks.innerLips)?.normalizedPoints ?? []
             guard !eyePoints.isEmpty, !mouthPoints.isEmpty else {
                 score += 8 * weight
                 continue
