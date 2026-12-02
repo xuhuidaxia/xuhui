@@ -147,8 +147,6 @@ struct DocumentDetailView: View {
     @State private var showScanOptions = false
     @State private var showCamera = false
     @State private var showPhotoPicker = false
-    @State private var exportURL: URL?
-    @State private var showShare = false
     @State private var showRename = false
     @State private var newTitle = ""
 
@@ -185,8 +183,8 @@ struct DocumentDetailView: View {
                 }
                 Button {
                     let images = document.pages.compactMap { $0.image }
-                    exportURL = PDFExporter.export(images: images, title: document.title)
-                    showShare = exportURL != nil
+                    guard let url = PDFExporter.export(images: images, title: document.title) else { return }
+                    ShareHelper.present(items: [url])
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
@@ -215,11 +213,6 @@ struct DocumentDetailView: View {
                 onCancel: {},
                 onSelect: { images in store.addPages(to: document, images: images) }
             )
-        }
-        .sheet(isPresented: $showShare) {
-            if let url = exportURL {
-                ActivityView(items: [url])
-            }
         }
         .alert("重命名文档", isPresented: $showRename) {
             TextField("文档名称", text: $newTitle)

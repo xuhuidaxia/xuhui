@@ -18,6 +18,7 @@ enum PDFExporter {
         for image in images {
             UIGraphicsBeginPDFPage()
             image.draw(in: fitRect(for: image.size, in: a4))
+            drawWatermark()
         }
         UIGraphicsEndPDFContext()
         return write(data, fileName: title)
@@ -48,6 +49,7 @@ enum PDFExporter {
         NSString(string: "人像面").draw(at: CGPoint(x: x, y: startY - 16), withAttributes: attributes)
         NSString(string: "国徽面").draw(at: CGPoint(x: x, y: startY + cardHeight + gap - 16), withAttributes: attributes)
 
+        drawWatermark()
         UIGraphicsEndPDFContext()
         return write(data, fileName: "身份证正反面")
     }
@@ -82,11 +84,30 @@ enum PDFExporter {
         NSString(string: "第 1 人").draw(at: CGPoint(x: x, y: y - 20), withAttributes: attributes)
         NSString(string: "第 2 人").draw(at: CGPoint(x: rightX, y: y - 20), withAttributes: attributes)
 
+        drawWatermark()
         UIGraphicsEndPDFContext()
         return write(data, fileName: "双人身份证正反面")
     }
 
     // MARK: - 工具
+
+    /// 在每页右下角绘制水印标识。
+    /// 注意 PDF 上下文原点在左下角，因此 y 取靠近底部的小数值。
+    private static func drawWatermark() {
+        let text = "xuhuidaxia"
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 11, weight: .medium),
+            .foregroundColor: UIColor.black.withAlphaComponent(0.6)
+        ]
+        let textSize = (text as NSString).size(withAttributes: attributes)
+        let rect = CGRect(
+            x: a4.maxX - textSize.width - 18,
+            y: 14,
+            width: textSize.width,
+            height: textSize.height
+        )
+        (text as NSString).draw(in: rect, withAttributes: attributes)
+    }
 
     private static func fitRect(for size: CGSize, in page: CGRect) -> CGRect {
         guard size.width > 0, size.height > 0 else { return page.insetBy(dx: 28, dy: 28) }
@@ -112,7 +133,38 @@ enum PDFExporter {
     }
 }
 
-/// 系统分享面板（导出 PDF / 文本时弹出）。
+/// 分享面板：直接在 UIKit 层 present，避免 SwiftUI sheet 包装导致首次栏目为空。
+enum ShareHelper {
+    static func present(items: [Any]) {
+        guard !items.isEmpty else { return }
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }),
+              let window = scene.windows.first(where: { $0.isKeyWindow }),
+              let root = window.rootViewController else { return }
+
+        var top = root
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        // iPad 上必须以 popover 形式展示，否则不弹出。
+        controller.popoverPresentationController?.sourceView = top.view
+        controller.popoverPresentationController?.sourceRect = CGRect(
+            x: top.view.bounds.midX,
+            y: top.view.bounds.midY,
+            width: 1,
+            height: 1
+        )
+        // 延迟到下一个 run loop，避免当前页面仍在转场时弹出。
+        DispatchQueue.main.async {
+            top.present(controller, animated: true)
+        }
+    }
+}
+
+/// 兼容旧调用的分享面板包装。
 struct ActivityView: UIViewControllerRepresentable {
     let items: [Any]
 

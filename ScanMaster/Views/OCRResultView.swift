@@ -30,7 +30,9 @@ struct OCRResultView: View {
                     Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
 
-                ShareLink(item: editedText) {
+                Button {
+                    ShareHelper.present(items: [editedText])
+                } label: {
                     Label("分享", systemImage: "square.and.arrow.up")
                 }
 

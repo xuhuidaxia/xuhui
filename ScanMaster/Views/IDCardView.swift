@@ -8,8 +8,6 @@ struct IDCardView: View {
     @State private var person1 = IDCardSet()
     @State private var person2 = IDCardSet()
     @State private var activePicker: PickerKind?
-    @State private var exportURL: URL?
-    @State private var showShare = false
     @State private var autoCropEnabled = true
     @State private var autoRotateEnabled = true
     @State private var dualLayout = false
@@ -108,11 +106,6 @@ struct IDCardView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showShare) {
-                if let url = exportURL {
-                    ActivityView(items: [url])
-                }
-            }
         }
     }
 
@@ -183,15 +176,17 @@ struct IDCardView: View {
 
     private var exportButton: some View {
         Button {
+            let url: URL?
             if dualLayout {
                 guard let f1 = person1.front, let b1 = person1.back,
                       let f2 = person2.front, let b2 = person2.back else { return }
-                exportURL = PDFExporter.exportIDCardDual(front1: f1, back1: b1, front2: f2, back2: b2)
+                url = PDFExporter.exportIDCardDual(front1: f1, back1: b1, front2: f2, back2: b2)
             } else {
                 guard let f1 = person1.front, let b1 = person1.back else { return }
-                exportURL = PDFExporter.exportIDCard(front: f1, back: b1)
+                url = PDFExporter.exportIDCard(front: f1, back: b1)
             }
-            showShare = exportURL != nil
+            guard let url else { return }
+            ShareHelper.present(items: [url])
         } label: {
             Label(dualLayout ? "导出 A4 PDF（双人）" : "导出 A4 PDF", systemImage: "square.and.arrow.up")
                 .frame(maxWidth: .infinity)
