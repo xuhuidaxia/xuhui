@@ -99,22 +99,12 @@ enum ImageProcessor {
 
     /// 检测身份证四角，返回归一化角点（UIKit 坐标，原点左上）。
     /// allowPortrait 为 true 时同时接受竖拍（旋转 90 度）的身份证。
+    /// 采用「原图 + 降噪增强图」多轮检测，应对低对比度、强纹理背景的场景。
     static func detectIDCardCorners(in image: UIImage, allowPortrait: Bool = true) async -> CropCorners? {
         let source = image.fixedOrientation.resizedTo(maxDimension: 1600)
         guard source.size.width > 0, source.size.height > 0,
               let ciImage = CIImage(image: source),
               ciImage.extent.width > 0, ciImage.extent.height > 0 else { return nil }
-
-        let request = VNDetectRectanglesRequest()
-        request.maximumObservations = 8
-        request.minimumConfidence = 0.5
-        request.minimumAspectRatio = allowPortrait ? 0.5 : 1.2
-        request.maximumAspectRatio = 2.2
-        request.quadratureTolerance = 25
-
-        let handler = VNImageRequestHandler(ciImage: ciImage, options: [:])
-        try? handler.perform([request])
-        guard let results = request.results, !results.isEmpty else { return nil }
 
         let imageWidth = source.size.width
         let imageHeight = source.size.height
@@ -136,13 +126,44 @@ enum ImageProcessor {
             let aspect = max(raw, 1 / raw)
             guard aspect.isFinite, aspect > 0 else { return 0 }
             let deviation = abs(log(aspect / idCardAspect))
-            let aspectScore = exp(-deviation * 2.5)
+            let aspectScore = exp(-deviation * 3.0)
             let box = observation.boundingBox
             guard box.width.isFinite, box.height.isFinite else { return 0 }
-            return aspectScore * box.width * box.height
+            let area = box.width * box.height
+            // 排除整幅画面和过小的误检，避免背景被当成卡片。
+            guard area > 0.03, area < 0.92 else { return 0 }
+            let centerDistance = hypot(box.midX - 0.5, box.midY - 0.5)
+            let centerScore = exp(-centerDistance * 1.5)
+            return aspectScore * sqrt(area) * centerScore
         }
 
-        guard let best = results.max(by: { score($0) < score($1) }) else { return nil }
+        // 低对比度/纹理背景（如毛绒布）会淹没卡片边缘，先降噪再拉伸对比度补一轮检测。
+        let smoothed = ciImage
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 1.2])
+            .cropped(to: ciImage.extent)
+            .applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1.7])
+
+        var best: VNRectangleObservation?
+        var bestScore: CGFloat = 0
+        for candidate in [ciImage, smoothed] {
+            let request = VNDetectRectanglesRequest()
+            request.maximumObservations = 8
+            request.minimumConfidence = 0.3
+            request.minimumAspectRatio = allowPortrait ? 0.45 : 1.1
+            request.maximumAspectRatio = 2.4
+            request.quadratureTolerance = 28
+
+            let handler = VNImageRequestHandler(ciImage: candidate, options: [:])
+            try? handler.perform([request])
+            for observation in request.results ?? [] {
+                let s = score(observation)
+                if s > bestScore {
+                    bestScore = s
+                    best = observation
+                }
+            }
+        }
+        guard let best else { return nil }
 
         // 把越界或非法角点夹回 [0, 1]，避免 CIPerspectiveCorrection 收到 NaN 崩溃。
         func point(_ p: CGPoint) -> CGPoint {
