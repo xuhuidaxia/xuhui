@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import SwiftUI
 
 /// PDF 导出服务：纯本地生成，不上传任何数据。
 enum PDFExporter {
