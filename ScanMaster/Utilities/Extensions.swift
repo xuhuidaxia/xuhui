@@ -22,6 +22,26 @@ extension UIImage {
             draw(in: CGRect(origin: .zero, size: size))
         }
     }
+
+    /// 按任意角度旋转并把方向烘焙进像素（90/180/270 度均适用）。
+    func rotated(_ degrees: CGFloat) -> UIImage {
+        let source = fixedOrientation
+        let radians = degrees * .pi / 180
+        let bounds = CGRect(origin: .zero, size: source.size)
+        let rotatedBounds = bounds.applying(CGAffineTransform(rotationAngle: radians))
+        let target = CGSize(width: abs(rotatedBounds.width), height: abs(rotatedBounds.height))
+        let renderer = UIGraphicsImageRenderer(size: target)
+        return renderer.image { context in
+            context.cgContext.translateBy(x: target.width / 2, y: target.height / 2)
+            context.cgContext.rotate(by: radians)
+            source.draw(in: CGRect(
+                x: -source.size.width / 2,
+                y: -source.size.height / 2,
+                width: source.size.width,
+                height: source.size.height
+            ))
+        }
+    }
 }
 
 extension Color {
