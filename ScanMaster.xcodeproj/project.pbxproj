@@ -9,18 +9,10 @@
 /* Begin PBXBuildFile section */
 		000000000000000000000020 /* ScanMasterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000D /* ScanMasterApp.swift */; };
 		000000000000000000000021 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000E /* ContentView.swift */; };
-		000000000000000000000022 /* ScanPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000F /* ScanPage.swift */; };
-		000000000000000000000023 /* ScannedDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000010 /* ScannedDocument.swift */; };
-		000000000000000000000024 /* DocumentStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000011 /* DocumentStore.swift */; };
 		000000000000000000000025 /* ImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000012 /* ImageProcessor.swift */; };
-		000000000000000000000026 /* OCRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000013 /* OCRService.swift */; };
 		000000000000000000000027 /* PDFExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000014 /* PDFExporter.swift */; };
-		000000000000000000000028 /* DocumentListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000015 /* DocumentListView.swift */; };
 		000000000000000000000029 /* DocumentCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000016 /* DocumentCameraView.swift */; };
 		00000000000000000000002A /* PhotoPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000017 /* PhotoPickerView.swift */; };
-		00000000000000000000002B /* PageEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000018 /* PageEditView.swift */; };
-		00000000000000000000002C /* CropView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000019 /* CropView.swift */; };
-		00000000000000000000002D /* OCRResultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001A /* OCRResultView.swift */; };
 		00000000000000000000002E /* IDCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* IDCardView.swift */; };
 		00000000000000000000002F /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* Extensions.swift */; };
 		000000000000000000000039 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000B /* Assets.xcassets */; };
@@ -32,18 +24,10 @@
 		00000000000000000000000C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		00000000000000000000000D /* ScanMasterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanMasterApp.swift; sourceTree = "<group>"; };
 		00000000000000000000000E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		00000000000000000000000F /* ScanPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanPage.swift; sourceTree = "<group>"; };
-		000000000000000000000010 /* ScannedDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannedDocument.swift; sourceTree = "<group>"; };
-		000000000000000000000011 /* DocumentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentStore.swift; sourceTree = "<group>"; };
 		000000000000000000000012 /* ImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessor.swift; sourceTree = "<group>"; };
-		000000000000000000000013 /* OCRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRService.swift; sourceTree = "<group>"; };
 		000000000000000000000014 /* PDFExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFExporter.swift; sourceTree = "<group>"; };
-		000000000000000000000015 /* DocumentListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentListView.swift; sourceTree = "<group>"; };
 		000000000000000000000016 /* DocumentCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentCameraView.swift; sourceTree = "<group>"; };
 		000000000000000000000017 /* PhotoPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoPickerView.swift; sourceTree = "<group>"; };
-		000000000000000000000018 /* PageEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageEditView.swift; sourceTree = "<group>"; };
-		000000000000000000000019 /* CropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CropView.swift; sourceTree = "<group>"; };
-		00000000000000000000001A /* OCRResultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRResultView.swift; sourceTree = "<group>"; };
 		00000000000000000000001B /* IDCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IDCardView.swift; sourceTree = "<group>"; };
 		00000000000000000000001C /* Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Extensions.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -85,8 +69,6 @@
 		000000000000000000000005 /* Models */ = {
 			isa = PBXGroup;
 			children = (
-				00000000000000000000000F /* ScanPage.swift */,
-				000000000000000000000010 /* ScannedDocument.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -94,9 +76,7 @@
 		000000000000000000000006 /* Services */ = {
 			isa = PBXGroup;
 			children = (
-				000000000000000000000011 /* DocumentStore.swift */,
 				000000000000000000000012 /* ImageProcessor.swift */,
-				000000000000000000000013 /* OCRService.swift */,
 				000000000000000000000014 /* PDFExporter.swift */,
 			);
 			path = Services;
@@ -105,12 +85,8 @@
 		000000000000000000000007 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				000000000000000000000015 /* DocumentListView.swift */,
 				000000000000000000000016 /* DocumentCameraView.swift */,
 				000000000000000000000017 /* PhotoPickerView.swift */,
-				000000000000000000000018 /* PageEditView.swift */,
-				000000000000000000000019 /* CropView.swift */,
-				00000000000000000000001A /* OCRResultView.swift */,
 				00000000000000000000001B /* IDCardView.swift */,
 			);
 			path = Views;
@@ -202,18 +178,10 @@
 			files = (
 				000000000000000000000020 /* ScanMasterApp.swift in Sources */,
 				000000000000000000000021 /* ContentView.swift in Sources */,
-				000000000000000000000022 /* ScanPage.swift in Sources */,
-				000000000000000000000023 /* ScannedDocument.swift in Sources */,
-				000000000000000000000024 /* DocumentStore.swift in Sources */,
 				000000000000000000000025 /* ImageProcessor.swift in Sources */,
-				000000000000000000000026 /* OCRService.swift in Sources */,
 				000000000000000000000027 /* PDFExporter.swift in Sources */,
-				000000000000000000000028 /* DocumentListView.swift in Sources */,
 				000000000000000000000029 /* DocumentCameraView.swift in Sources */,
 				00000000000000000000002A /* PhotoPickerView.swift in Sources */,
-				00000000000000000000002B /* PageEditView.swift in Sources */,
-				00000000000000000000002C /* CropView.swift in Sources */,
-				00000000000000000000002D /* OCRResultView.swift in Sources */,
 				00000000000000000000002E /* IDCardView.swift in Sources */,
 				00000000000000000000002F /* Extensions.swift in Sources */,
 			);

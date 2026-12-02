@@ -3,8 +3,6 @@ import UIKit
 
 /// 身份证模式：支持一人或两人的正反面，自动裁切/旋转后按真实尺寸合成 A4。
 struct IDCardView: View {
-    @Environment(\.dismiss) private var dismiss
-
     @State private var person1 = IDCardSet()
     @State private var person2 = IDCardSet()
     @State private var activePicker: PickerKind?
@@ -75,11 +73,6 @@ struct IDCardView: View {
             .background(Color.smBackground)
             .navigationTitle("身份证模式")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
-            }
             .sheet(item: $activePicker) { kind in
                 Group {
                     if kind.isLibrary {
