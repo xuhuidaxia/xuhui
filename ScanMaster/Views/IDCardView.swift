@@ -285,11 +285,13 @@ struct IDCardView: View {
     private func rotate(person: Int, isFront: Bool, by degrees: CGFloat) {
         var current = person == 0 ? person1 : person2
         if isFront {
-            guard let source = current.originalFront, let rotated = source.rotated(degrees) else { return }
+            guard let source = current.originalFront else { return }
+            let rotated = source.rotated(degrees)
             current.originalFront = rotated
             current.front = rotated
         } else {
-            guard let source = current.originalBack, let rotated = source.rotated(degrees) else { return }
+            guard let source = current.originalBack else { return }
+            let rotated = source.rotated(degrees)
             current.originalBack = rotated
             current.back = rotated
         }
