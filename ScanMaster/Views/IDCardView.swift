@@ -13,6 +13,8 @@ struct IDCardView: View {
     @State private var exportURL: URL?
     @State private var showShare = false
     @State private var autoCropEnabled = true
+    @State private var autoRotateEnabled = true
+    @State private var dualLayout = false
     @State private var isCropping = false
     @State private var cropFailed = false
 
@@ -49,48 +51,16 @@ struct IDCardView: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Toggle("自动裁切身份证边缘", isOn: $autoCropEnabled)
-                        .onChange(of: autoCropEnabled) { enabled in
-                            if enabled {
-                                if originalFront != nil { crop(isFront: true) }
-                                if originalBack != nil { crop(isFront: false) }
-                            } else {
-                                frontImage = originalFront
-                                backImage = originalBack
-                                cropFailed = false
-                            }
-                        }
-
-                    Button {
-                        if originalFront != nil { crop(isFront: true) }
-                        if originalBack != nil { crop(isFront: false) }
-                    } label: {
-                        Label("重新自动裁切", systemImage: "crop.rotate")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(originalFront == nil || originalBack == nil || isCropping)
-
-                    if isCropping {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("正在自动裁切…")
-                                .font(.caption)
-                                .foregroundStyle(Color.smSecondary)
-                        }
-                    }
-
-                    if cropFailed {
-                        Text("未检测到身份证边缘，已保留原图。可重新拍摄，或关闭自动裁切使用原图。")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
+                    controlSection
 
                     Button {
                         guard let front = frontImage, let back = backImage else { return }
-                        exportURL = PDFExporter.exportIDCard(front: front, back: back)
+                        exportURL = dualLayout
+                            ? PDFExporter.exportIDCardDual(front: front, back: back)
+                            : PDFExporter.exportIDCard(front: front, back: back)
                         showShare = exportURL != nil
                     } label: {
-                        Label("导出 A4 PDF", systemImage: "square.and.arrow.up")
+                        Label(dualLayout ? "导出 A4 PDF（正反双份）" : "导出 A4 PDF", systemImage: "square.and.arrow.up")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
@@ -138,7 +108,55 @@ struct IDCardView: View {
         }
     }
 
-    /// 接收新拍/新选的图片，保存原图并按设置自动裁切。
+    /// 自动处理与排版控制区，拆出以减轻 SwiftUI 类型检查负担。
+    private var controlSection: some View {
+        VStack(spacing: 12) {
+            Toggle("自动裁切身份证边缘", isOn: $autoCropEnabled)
+                .onChange(of: autoCropEnabled) { enabled in
+                    if !enabled {
+                        frontImage = originalFront
+                        backImage = originalBack
+                    }
+                    reprocess()
+                }
+
+            Toggle("自动旋转摆正", isOn: $autoRotateEnabled)
+                .onChange(of: autoRotateEnabled) { _ in reprocess() }
+
+            Toggle("A4 一页正反双份（共四张）", isOn: $dualLayout)
+
+            Button {
+                reprocess()
+            } label: {
+                Label("重新自动处理", systemImage: "crop.rotate")
+            }
+            .buttonStyle(.bordered)
+            .disabled(originalFront == nil || originalBack == nil || isCropping)
+
+            if isCropping {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在自动处理…")
+                        .font(.caption)
+                        .foregroundStyle(Color.smSecondary)
+                }
+            }
+
+            if cropFailed {
+                Text("未检测到身份证边缘，已保留原图。可重新拍摄，或关闭自动处理使用原图。")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func reprocess() {
+        cropFailed = false
+        if originalFront != nil { crop(isFront: true) }
+        if originalBack != nil { crop(isFront: false) }
+    }
+
+    /// 接收新拍/新选的图片，保存原图并按设置自动处理。
     private func accept(_ image: UIImage, isFront: Bool) {
         let normalized = image.fixedOrientation
         if isFront {
@@ -149,24 +167,35 @@ struct IDCardView: View {
             backImage = normalized
         }
         cropFailed = false
-        if autoCropEnabled {
+        if autoCropEnabled || autoRotateEnabled {
             crop(isFront: isFront)
         }
     }
 
-    /// 从原图重新检测身份证边缘并透视校正，失败时保留当前图片。
+    /// 按当前设置从原图重新处理，失败时回退原图。
     private func crop(isFront: Bool) {
         let source = isFront ? originalFront : originalBack
         guard let source else { return }
+        if !autoCropEnabled && !autoRotateEnabled {
+            if isFront { frontImage = source } else { backImage = source }
+            cropFailed = false
+            return
+        }
         isCropping = true
         Task {
-            let result = await ImageProcessor.autoCropIDCard(image: source)
+            let result: UIImage?
+            if autoCropEnabled {
+                result = await ImageProcessor.autoCropIDCard(image: source, autoRotate: autoRotateEnabled)
+            } else {
+                result = await ImageProcessor.autoRotateIDCard(image: source)
+            }
             await MainActor.run {
                 isCropping = false
                 if let result {
                     if isFront { frontImage = result } else { backImage = result }
                     cropFailed = false
                 } else {
+                    if isFront { frontImage = source } else { backImage = source }
                     cropFailed = true
                 }
             }
