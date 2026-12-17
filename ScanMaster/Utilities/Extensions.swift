@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import Photos
 
-/// 把图片保存到系统相册。使用「仅添加」权限，不读取用户已有照片。
+/// 把图片保存到系统相册。
 enum PhotoSaver {
     /// 保存到相册，并通过回调告知结果（成功 / 失败）。
     static func save(_ image: UIImage, completion: ((Bool) -> Void)? = nil) {
@@ -17,6 +17,41 @@ enum PhotoSaver {
                 completion?(success)
             }
         }
+    }
+
+    /// 保存到指定名称的相册（若不存在则创建）。
+    /// 创建相册需要读写权限，因此这里请求 `.readWrite`；用户拒绝则回调 false。
+    static func save(_ image: UIImage, toAlbum albumName: String, completion: ((Bool) -> Void)? = nil) {
+        PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+            guard status == .authorized else {
+                completion?(false)
+                return
+            }
+            PHPhotoLibrary.shared().performChanges {
+                let creation = PHAssetChangeRequest.creationRequestForAsset(from: image)
+                guard let placeholder = creation.placeholderForCreatedAsset else { return }
+                let album = findOrCreateAlbum(named: albumName)
+                let albumChange = PHAssetCollectionChangeRequest(for: album)
+                albumChange?.addAssets([placeholder] as NSArray)
+            } completionHandler: { success, _ in
+                completion?(success)
+            }
+        }
+    }
+
+    /// 在 performChanges 闭包内调用：查找同名相册，没有则创建。
+    private static func findOrCreateAlbum(named name: String) -> PHAssetCollection {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "localizedTitle == %@", name)
+        options.fetchLimit = 1
+        let result = PHAssetCollection.fetchAssetCollections(
+            with: .album, subtype: .albumRegular, options: options
+        )
+        if let existing = result.firstObject {
+            return existing
+        }
+        let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
+        return request.placeholderForCreatedAssetCollection
     }
 }
 
