@@ -12,9 +12,9 @@ struct IDCardView: View {
     @State private var processFailed = false
     @State private var processingChain: Task<Void, Never>?
     @State private var pendingCount = 0
-    @AppStorage("autoSaveToPhotos") private var autoSaveToPhotos = true
     @State private var saveStatus: String?
     @State private var showingClearConfirm = false
+    @AppStorage("idcardExportName") private var exportName = "身份证扫描件"
 
     private struct IDCardSet {
         var front: UIImage?
@@ -70,6 +70,7 @@ struct IDCardView: View {
                     }
 
                     processingControls
+                    saveButton
                     exportButton
                 }
                 .padding()
@@ -158,13 +159,21 @@ struct IDCardView: View {
 
     private var processingControls: some View {
         VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("保存名称（导出 PDF / 存相册时使用）")
+                    .font(.caption)
+                    .foregroundStyle(Color.smSecondary)
+                TextField("输入名称", text: $exportName)
+                    .textFieldStyle(.roundedBorder)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+            }
+
             Toggle("自动裁切身份证边缘", isOn: $autoCropEnabled)
                 .onChange(of: autoCropEnabled) { _ in reprocess() }
 
             Toggle("自动旋转摆正", isOn: $autoRotateEnabled)
                 .onChange(of: autoRotateEnabled) { _ in reprocess() }
-
-            Toggle("导出时自动保存 A4 整页图到相册", isOn: $autoSaveToPhotos)
 
             HStack(spacing: 12) {
                 Button {
@@ -207,22 +216,27 @@ struct IDCardView: View {
         }
     }
 
+    /// 独立的保存按钮：点一下直接把当前 A4 整页图存到相册，无需先导出 PDF。
+    private var saveButton: some View {
+        Button {
+            saveA4ToPhotos()
+        } label: {
+            Label("保存 A4 整页图到相册", systemImage: "photo.on.rectangle.angled")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .disabled(!canExport)
+    }
+
     private var exportButton: some View {
         Button {
             let entries = people.prefix(peopleCount).compactMap { set -> (front: UIImage, back: UIImage)? in
                 guard let front = set.front, let back = set.back else { return nil }
                 return (front, back)
             }
-            guard entries.count == peopleCount, let url = PDFExporter.exportIDCardMultiple(entries) else { return }
+            guard entries.count == peopleCount,
+                  let url = PDFExporter.exportIDCardMultiple(entries, fileName: resolvedName) else { return }
             ShareHelper.present(items: [url])
-            // 若开启自动保存，把同一份 A4 排版渲染成整页图片存到相册（无文字）。
-            if autoSaveToPhotos, let pageImage = PDFExporter.renderA4Image(people: entries) {
-                PhotoSaver.save(pageImage) { success in
-                    DispatchQueue.main.async {
-                        saveStatus = success ? "已保存 A4 整页图到相册" : "保存到相册失败，请检查相册权限"
-                    }
-                }
-            }
         } label: {
             Label("导出 A4 PDF（\(peopleCount) 人）", systemImage: "square.and.arrow.up")
                 .frame(maxWidth: .infinity)
@@ -235,6 +249,33 @@ struct IDCardView: View {
         } message: {
             Text("将清除所有已扫描的证件照片，且不可恢复。")
         }
+    }
+
+    /// 直接保存当前排版的 A4 整页图到相册（白底、只有证件照、无文字）。
+    private func saveA4ToPhotos() {
+        let entries = people.prefix(peopleCount).compactMap { set -> (front: UIImage, back: UIImage)? in
+            guard let front = set.front, let back = set.back else { return nil }
+            return (front, back)
+        }
+        guard entries.count == peopleCount else { return }
+        guard let pageImage = PDFExporter.renderA4Image(people: entries) else {
+            saveStatus = "生成 A4 整页图失败"
+            return
+        }
+        let name = resolvedName
+        saveStatus = "正在保存到相册「\(name)」…"
+        // iOS 相册里的图片本身没有文件名概念，存进以名称命名的相册来体现自定义名字。
+        PhotoSaver.save(pageImage, toAlbum: name) { success in
+            DispatchQueue.main.async {
+                saveStatus = success ? "已保存到相册「\(name)」" : "保存到相册失败，请在设置中允许「照片」读写权限"
+            }
+        }
+    }
+
+    /// 名称输入框为空时用默认值，避免生成空名文件/相册。
+    private var resolvedName: String {
+        let trimmed = exportName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "身份证扫描件" : trimmed
     }
 
     private func sideCard(
