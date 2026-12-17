@@ -11,14 +11,11 @@ enum PDFExporter {
     static func export(images: [UIImage], title: String = "扫描文档") -> URL? {
         guard !images.isEmpty else { return nil }
         let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, a4, [
-            kCGPDFContextTitle as String: title,
-            kCGPDFContextCreator as String: "ScanMaster"
-        ])
+        // 打印页面不得出现任何文字：不写入 PDF 标题/创建者元数据（避免阅读器显示为页眉），也不绘制水印。
+        UIGraphicsBeginPDFContextToData(data, a4, nil)
         for image in images {
             UIGraphicsBeginPDFPage()
             image.draw(in: fitRect(for: image.size, in: a4))
-            drawWatermark()
         }
         UIGraphicsEndPDFContext()
         return write(data, fileName: title)
@@ -27,7 +24,7 @@ enum PDFExporter {
     /// 身份证正反面合成到一张 A4 页面。
     static func exportIDCard(front: UIImage, back: UIImage) -> URL? {
         let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, a4, [kCGPDFContextTitle as String: "身份证正反面"])
+        UIGraphicsBeginPDFContextToData(data, a4, nil)
         UIGraphicsBeginPDFPage()
 
         // 身份证标准尺寸 85.6mm × 54mm，按真实比例绘制。
@@ -39,17 +36,10 @@ enum PDFExporter {
         let totalHeight = cardHeight * 2 + gap
         let startY = (a4.height - totalHeight) / 2
 
+        // 页面只绘制证件图片本身，不写任何文字（无人像面/国徽面标签、无水印、无页码）。
         front.draw(in: CGRect(x: x, y: startY, width: cardWidth, height: cardHeight))
         back.draw(in: CGRect(x: x, y: startY + cardHeight + gap, width: cardWidth, height: cardHeight))
 
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 10),
-            .foregroundColor: UIColor.secondaryLabel
-        ]
-        NSString(string: "人像面").draw(at: CGPoint(x: x, y: startY - 16), withAttributes: attributes)
-        NSString(string: "国徽面").draw(at: CGPoint(x: x, y: startY + cardHeight + gap - 16), withAttributes: attributes)
-
-        drawWatermark()
         UIGraphicsEndPDFContext()
         return write(data, fileName: "身份证正反面")
     }
@@ -59,7 +49,7 @@ enum PDFExporter {
     static func exportIDCardMultiple(_ people: [(front: UIImage, back: UIImage)]) -> URL? {
         guard !people.isEmpty else { return nil }
         let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, a4, [kCGPDFContextTitle as String: "多人身份证正反面"])
+        UIGraphicsBeginPDFContextToData(data, a4, nil)
 
         let mmToPoint: CGFloat = 72.0 / 25.4
         let cardWidth = 85.6 * mmToPoint
@@ -73,10 +63,6 @@ enum PDFExporter {
         let rowPitch = cardHeight + rowGap
         let totalHeight = cardHeight * CGFloat(perPage) + rowGap * CGFloat(perPage - 1)
         let bottomY = (a4.height - totalHeight) / 2
-        let labelAttributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 11),
-            .foregroundColor: UIColor.secondaryLabel
-        ]
 
         for pageStart in stride(from: 0, to: people.count, by: perPage) {
             UIGraphicsBeginPDFPage()
@@ -86,18 +72,10 @@ enum PDFExporter {
                 let rowTopY = a4.height - bottomY - CGFloat(row) * rowPitch
                 let cardBottomY = rowTopY - cardHeight
 
+                // 页面只绘制证件图片本身，不写任何文字（无"第N人/人像面/国徽面"标签、无水印、无页码）。
                 person.front.draw(in: CGRect(x: leftX, y: cardBottomY, width: cardWidth, height: cardHeight))
                 person.back.draw(in: CGRect(x: rightX, y: cardBottomY, width: cardWidth, height: cardHeight))
-
-                let labelY = rowTopY + 5
-                NSString(string: "第 \(pageStart + row + 1) 人")
-                    .draw(at: CGPoint(x: leftX, y: labelY), withAttributes: labelAttributes)
-                NSString(string: "人像面")
-                    .draw(at: CGPoint(x: leftX + cardWidth - 44, y: labelY), withAttributes: labelAttributes)
-                NSString(string: "国徽面")
-                    .draw(at: CGPoint(x: rightX + cardWidth - 44, y: labelY), withAttributes: labelAttributes)
             }
-            drawWatermark()
         }
         UIGraphicsEndPDFContext()
         return write(data, fileName: "多人身份证正反面")
@@ -106,7 +84,7 @@ enum PDFExporter {
     /// 一页 A4 放两个人的身份证：左列第 1 人（上人像下国徽），右列第 2 人，共四张。
     static func exportIDCardDual(front1: UIImage, back1: UIImage, front2: UIImage, back2: UIImage) -> URL? {
         let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, a4, [kCGPDFContextTitle as String: "双人身份证正反面"])
+        UIGraphicsBeginPDFContextToData(data, a4, nil)
         UIGraphicsBeginPDFPage()
 
         let mmToPoint: CGFloat = 72.0 / 25.4
@@ -121,42 +99,17 @@ enum PDFExporter {
         let rightX = x + cardWidth + columnGap
         let bottomY = y + cardHeight + rowGap
 
+        // 页面只绘制证件图片本身，不写任何文字（无"第1人/第2人"标签、无水印、无页码）。
         front1.draw(in: CGRect(x: x, y: y, width: cardWidth, height: cardHeight))
         back1.draw(in: CGRect(x: x, y: bottomY, width: cardWidth, height: cardHeight))
         front2.draw(in: CGRect(x: rightX, y: y, width: cardWidth, height: cardHeight))
         back2.draw(in: CGRect(x: rightX, y: bottomY, width: cardWidth, height: cardHeight))
 
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 11),
-            .foregroundColor: UIColor.secondaryLabel
-        ]
-        NSString(string: "第 1 人").draw(at: CGPoint(x: x, y: y - 20), withAttributes: attributes)
-        NSString(string: "第 2 人").draw(at: CGPoint(x: rightX, y: y - 20), withAttributes: attributes)
-
-        drawWatermark()
         UIGraphicsEndPDFContext()
         return write(data, fileName: "双人身份证正反面")
     }
 
     // MARK: - 工具
-
-    /// 在每页右下角绘制水印标识。
-    /// 注意 PDF 上下文原点在左下角，因此 y 取靠近底部的小数值。
-    private static func drawWatermark() {
-        let text = "xuhuidaxia"
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: UIColor.black.withAlphaComponent(0.6)
-        ]
-        let textSize = (text as NSString).size(withAttributes: attributes)
-        let rect = CGRect(
-            x: a4.maxX - textSize.width - 18,
-            y: 14,
-            width: textSize.width,
-            height: textSize.height
-        )
-        (text as NSString).draw(in: rect, withAttributes: attributes)
-    }
 
     private static func fitRect(for size: CGSize, in page: CGRect) -> CGRect {
         guard size.width > 0, size.height > 0 else { return page.insetBy(dx: 28, dy: 28) }
