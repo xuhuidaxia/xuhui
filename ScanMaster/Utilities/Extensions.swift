@@ -30,28 +30,24 @@ enum PhotoSaver {
             PHPhotoLibrary.shared().performChanges {
                 let creation = PHAssetChangeRequest.creationRequestForAsset(from: image)
                 guard let placeholder = creation.placeholderForCreatedAsset else { return }
-                let album = findOrCreateAlbum(named: albumName)
-                let albumChange = PHAssetCollectionChangeRequest(for: album)
-                albumChange?.addAssets([placeholder] as NSArray)
+                // 查找同名相册
+                let options = PHFetchOptions()
+                options.predicate = NSPredicate(format: "localizedTitle == %@", albumName)
+                options.fetchLimit = 1
+                let result = PHAssetCollection.fetchAssetCollections(
+                    with: .album, subtype: .albumRegular, options: options
+                )
+                if let existing = result.firstObject {
+                    PHAssetCollectionChangeRequest(for: existing)?.addAssets([placeholder] as NSArray)
+                } else {
+                    // 新建相册：直接用创建请求本身把图片加进去。
+                    let createRequest = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName)
+                    createRequest.addAssets([placeholder] as NSArray)
+                }
             } completionHandler: { success, _ in
                 completion?(success)
             }
         }
-    }
-
-    /// 在 performChanges 闭包内调用：查找同名相册，没有则创建。
-    private static func findOrCreateAlbum(named name: String) -> PHAssetCollection {
-        let options = PHFetchOptions()
-        options.predicate = NSPredicate(format: "localizedTitle == %@", name)
-        options.fetchLimit = 1
-        let result = PHAssetCollection.fetchAssetCollections(
-            with: .album, subtype: .albumRegular, options: options
-        )
-        if let existing = result.firstObject {
-            return existing
-        }
-        let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
-        return request.placeholderForCreatedAssetCollection
     }
 }
 
