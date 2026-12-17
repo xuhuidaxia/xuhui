@@ -4,12 +4,18 @@ import Photos
 
 /// 把图片保存到系统相册。使用「仅添加」权限，不读取用户已有照片。
 enum PhotoSaver {
-    static func save(_ image: UIImage) {
+    /// 保存到相册，并通过回调告知结果（成功 / 失败）。
+    static func save(_ image: UIImage, completion: ((Bool) -> Void)? = nil) {
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else { return }
+            guard status == .authorized || status == .limited else {
+                completion?(false)
+                return
+            }
             PHPhotoLibrary.shared().performChanges {
                 PHAssetChangeRequest.creationRequestForAsset(from: image)
-            } completionHandler: { _, _ in }
+            } completionHandler: { success, _ in
+                completion?(success)
+            }
         }
     }
 }
