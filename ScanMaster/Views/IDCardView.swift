@@ -13,6 +13,8 @@ struct IDCardView: View {
     @State private var processingChain: Task<Void, Never>?
     @State private var pendingCount = 0
     @AppStorage("autoSaveToPhotos") private var autoSaveToPhotos = true
+    @State private var saveStatus: String?
+    @State private var showingClearConfirm = false
 
     private struct IDCardSet {
         var front: UIImage?
@@ -162,15 +164,31 @@ struct IDCardView: View {
             Toggle("自动旋转摆正", isOn: $autoRotateEnabled)
                 .onChange(of: autoRotateEnabled) { _ in reprocess() }
 
-            Toggle("自动保存处理结果到相册", isOn: $autoSaveToPhotos)
+            Toggle("导出时自动保存 A4 整页图到相册", isOn: $autoSaveToPhotos)
 
-            Button {
-                reprocess()
-            } label: {
-                Label("重新自动处理", systemImage: "crop.rotate")
+            HStack(spacing: 12) {
+                Button {
+                    reprocess()
+                } label: {
+                    Label("重新自动处理", systemImage: "crop.rotate")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!hasAnyImage || isProcessing)
+
+                Button(role: .destructive) {
+                    showingClearConfirm = true
+                } label: {
+                    Label("清空全部", systemImage: "trash")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!hasAnyImage || isProcessing)
             }
-            .buttonStyle(.bordered)
-            .disabled(!hasAnyImage || isProcessing)
+
+            if let status = saveStatus {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(status.contains("失败") ? .orange : Color.smSecondary)
+            }
 
             if isProcessing {
                 HStack(spacing: 8) {
@@ -197,12 +215,26 @@ struct IDCardView: View {
             }
             guard entries.count == peopleCount, let url = PDFExporter.exportIDCardMultiple(entries) else { return }
             ShareHelper.present(items: [url])
+            // 若开启自动保存，把同一份 A4 排版渲染成整页图片存到相册（无文字）。
+            if autoSaveToPhotos, let pageImage = PDFExporter.renderA4Image(people: entries) {
+                PhotoSaver.save(pageImage) { success in
+                    DispatchQueue.main.async {
+                        saveStatus = success ? "已保存 A4 整页图到相册" : "保存到相册失败，请检查相册权限"
+                    }
+                }
+            }
         } label: {
             Label("导出 A4 PDF（\(peopleCount) 人）", systemImage: "square.and.arrow.up")
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .disabled(!canExport)
+        .alert("确认清空", isPresented: $showingClearConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("清空", role: .destructive) { clearAll() }
+        } message: {
+            Text("将清除所有已扫描的证件照片，且不可恢复。")
+        }
     }
 
     private func sideCard(
@@ -297,9 +329,7 @@ struct IDCardView: View {
         set(current, for: person)
         processFailed = false
         if autoCropEnabled || autoRotateEnabled {
-            process(person: person, isFront: isFront, saveResult: true)
-        } else if autoSaveToPhotos {
-            PhotoSaver.save(normalized)
+            process(person: person, isFront: isFront)
         }
     }
 
@@ -320,10 +350,6 @@ struct IDCardView: View {
         }
         set(current, for: person)
         processFailed = false
-        if autoSaveToPhotos {
-            let saved = isFront ? current.front : current.back
-            if let saved { PhotoSaver.save(saved) }
-        }
     }
 
     private func reprocess() {
@@ -348,7 +374,7 @@ struct IDCardView: View {
     }
 
     /// 从原图重新处理，失败时回退原图。
-    private func process(person: Int, isFront: Bool, saveResult: Bool = false) {
+    private func process(person: Int, isFront: Bool) {
         guard person < people.count else { return }
         var current = people[person]
         let source = isFront ? current.originalFront : current.originalBack
@@ -357,7 +383,6 @@ struct IDCardView: View {
         if !autoCropEnabled && !autoRotateEnabled {
             if isFront { current.front = source } else { current.back = source }
             set(current, for: person)
-            if saveResult && autoSaveToPhotos { PhotoSaver.save(source) }
             return
         }
 
@@ -381,10 +406,17 @@ struct IDCardView: View {
                 processFailed = true
             }
             self.set(latest, for: person)
-            if saveResult && autoSaveToPhotos {
-                if isFront, let saved = latest.front { PhotoSaver.save(saved) }
-                if !isFront, let saved = latest.back { PhotoSaver.save(saved) }
-            }
         }
+    }
+
+    /// 清空全部已扫描的照片与状态。
+    private func clearAll() {
+        processingChain?.cancel()
+        pendingCount = 0
+        isProcessing = false
+        people = [IDCardSet()]
+        peopleCount = 1
+        processFailed = false
+        saveStatus = nil
     }
 }
