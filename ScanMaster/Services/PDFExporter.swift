@@ -47,7 +47,10 @@ enum PDFExporter {
 
     /// 一页 A4 放多人的身份证：每人一行（左人像、右国徽），每页最多 4 人，超出自动分页。
     /// 卡片保持 85.6×54mm 真实尺寸，4 行总高约 762pt，A4 高度 841.8pt 可完整容纳。
-    static func exportIDCardMultiple(_ people: [(front: UIImage, back: UIImage)]) -> URL? {
+    static func exportIDCardMultiple(
+        _ people: [(front: UIImage, back: UIImage)],
+        fileName: String = "多人身份证正反面"
+    ) -> URL? {
         guard !people.isEmpty else { return nil }
         let data = NSMutableData()
         UIGraphicsBeginPDFContextToData(data, a4, nil)
@@ -66,7 +69,7 @@ enum PDFExporter {
             }
         }
         UIGraphicsEndPDFContext()
-        return write(data, fileName: "多人身份证正反面")
+        return write(data, fileName: fileName)
     }
 
     /// 一页 A4 放两个人的身份证：左列第 1 人（上人像下国徽），右列第 2 人，共四张。
@@ -214,9 +217,16 @@ enum PDFExporter {
     }
 
     private static func write(_ data: NSMutableData, fileName: String) -> URL? {
-        let safeName = fileName.replacingOccurrences(of: "/", with: "-")
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(safeName)-\(UUID().uuidString).pdf")
+        var safeName = fileName.replacingOccurrences(of: "/", with: "-")
+        if safeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            safeName = "身份证扫描件"
+        }
+        // 文件名就是用户设置的名字（不带 UUID 后缀），分享/保存时看到的即此名称。
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName).pdf")
+        // 同名文件先删除，保证导出的是最新内容。
+        if FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
         guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         return url
     }
